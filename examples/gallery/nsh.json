@@ -4,6 +4,9 @@
   "version": "0.1.0",
   "build": 1,
   "theme": "theme.json",
+  "window": {
+    "defaultSize": { "width": 880, "height": 640 }
+  },
   "rust": ".",
   "root": "App"
 }
