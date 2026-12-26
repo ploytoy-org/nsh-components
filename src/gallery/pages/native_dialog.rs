@@ -7,11 +7,9 @@ pub fn render() -> impl IntoElement {
     let show = move |kind: u8| {
         let opts = match kind {
             0 => ui::native_dialog()
-                .title("处理当前草稿")
+                .title("如何处理当前草稿？")
                 .close_on_backdrop_press(true)
-                .description(
-                    "这是平台原生确认弹窗（UIAlertController / Android AlertDialog / NSAlert）。",
-                )
+                .description("归档后仍可在归档列表中查看草稿。删除后将无法恢复。")
                 .cancel("cancel", "取消")
                 .action("archive", "归档")
                 .destructive("delete", "删除"),
@@ -50,6 +48,8 @@ pub fn render() -> impl IntoElement {
                 .gap_3()
                 .child(note(if cfg!(target_os = "android") {
                     "点“打开原生弹窗”后可轻点背景取消。“普通确认”需点按钮或按返回键。"
+                } else if cfg!(target_os = "windows") {
+                    "弹窗打开时，当前窗口暂停接受点击。ActionSheet 也使用系统对话框，三个操作横向排列。"
                 } else {
                     "按操作 ID 接收结果。系统关闭弹窗时显示取消。"
                 }))

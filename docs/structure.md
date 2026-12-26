@@ -13,13 +13,13 @@ nsh-components/
 │   ├── ui/                    按组件组织的公开入口（经 `mod.rs` 扁平重导出为 `ui::*`）
 │   │   ├── mod.rs             重导出全部 nsh-ui 组件 + 导出本库原生/扩展组件与跨平台 `app_window`
 │   │   ├── color_picker.rs    ColorPicker（遵循 nsh-ui 令牌，可嵌入 NativeList）
-│   │   ├── dropdown.rs        Dropdown 操作菜单（Basic、UIKit UIMenu、Android PopupWindow、AppKit NSMenu）
+│   │   ├── dropdown.rs        Dropdown 操作菜单，Windows 系统菜单适配位于 dropdown/windows.rs
 │   │   ├── glass_effect.rs    GlassEffect（UIGlassEffect、NSGlassEffectView 与降级）
 │   │   ├── haptics.rs         公开 haptics 模块、滑块分档限流与旧款 iPhone 的 AudioServices 降级
 │   │   ├── link.rs            Link 轻量主题超链接
 │   │   ├── macos.rs / macos.m AppKit 控件和 NSMenu 的注册、属性与事件
 │   │   ├── native_context_menu.rs 桌面原生右键菜单与共享长按菜单
-│   │   ├── native_dialog.rs   NativeDialog 入口，native_dialog/ 下为 Android 与 macOS 适配
+│   │   ├── native_dialog.rs   NativeDialog 入口，native_dialog/ 下为 Android、macOS 与 Windows 适配
 │   │   ├── native_list/       NativeList 跨平台模型、Basic 分组列表（NSH Item）、取色弹层与 iOS UICollectionView List（mod.rs / basic.rs / basic.m / color.rs / ios.rs / table.m）
 │   │   ├── native_select/     NativeSelect（iOS Dropdown/Wheel/Sheet、Android Dropdown/Dialog，mod.rs / ios.rs / android.rs / Select.m / Select.h，与 NativeList 共用 iOS 滚轮弹层）
 │   │   ├── native_sheet.rs    NativeSheet（iOS 原生 PageSheet/FormSheet，非 iOS 回退通用 Sheet）

@@ -170,6 +170,30 @@ fn dropdown_custom_trigger_respects_disabled_items_and_reports_id() {
 }
 
 #[test]
+fn windows_dropdown_uses_system_menu_and_keeps_basic_opt_out() {
+    let mut cfg = EngineConfig::new(nsh_testing::windowed_root::<DropdownPage>());
+    cfg.environment.os = Os::Windows;
+    cfg.environment.idiom = Idiom::Desktop;
+    cfg.viewport = Size::new(px(520.), px(1600.));
+    let mut app = Headless::start(cfg).unwrap();
+    app.first_render().unwrap();
+    let trigger = "text:原生菜单 >> nth=0";
+    app.press(trigger).unwrap();
+    let menu = app.menu().unwrap();
+    assert!(
+        menu.iter()
+            .any(|item| item.label == "云端同步（不可用）" && item.disabled)
+    );
+    app.close_menu().unwrap();
+    assert!(app.shows("最近动作：尚未选择"));
+    app.press(trigger).unwrap();
+    app.choose_menu_item("显示方式 > 紧凑列表").unwrap();
+    app.wait_for("最近动作：紧凑列表").unwrap();
+    app.press("text:打开菜单 >> nth=0").unwrap();
+    app.wait_for("text:新建文件").unwrap();
+}
+
+#[test]
 fn dropdown_position_and_scroll() {
     for os in [Os::Ios, Os::Android, Os::MacOs, Os::Windows, Os::Linux] {
         let mut cfg = EngineConfig::new(nsh_testing::windowed_root::<DropdownPage>());

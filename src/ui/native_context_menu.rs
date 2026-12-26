@@ -27,7 +27,7 @@ pub enum NativeContextMenuEvent {
     Select(SharedString),
 }
 
-fn desktop_items(
+pub(super) fn desktop_items(
     items: &[DropdownItem],
     parent_disabled: bool,
     select: impl Fn(SharedString) + Copy + 'static,

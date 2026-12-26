@@ -157,7 +157,7 @@ pub fn render() -> impl IntoElement {
                 target_os = "ios",
                 target_os = "android",
                 target_os = "macos"
-            )),
+            )) || nsh_core::element::os() == nsh_core::platform::Os::Windows,
             |v| {
                 v.child(
                     section("原生项目菜单").child(

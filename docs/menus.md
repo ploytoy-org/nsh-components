@@ -28,16 +28,19 @@ fn actions() -> impl IntoElement {
 
 `.native_trigger(true)` 使用主色文字与双箭头，`.trigger_arrow(false)` 隐藏箭头。也可通过 `.trigger(...)` 提供自己的内容，保留 `.label(...)` 作为原生按钮的无障碍名称。菜单渲染方式由 `.native(...)` 单独控制。
 
-独立 Dropdown 默认与触发器水平居中对齐。可用 `.align(Align::Start)`、`.align(Align::Center)` 或 `.align(Align::End)` 覆盖，靠近窗口边缘时会避让。Basic 菜单仅纵向滚动，iOS 保留系统回弹，Android 在内容可滚动时启用系统边缘反馈（Android 12 起通常为拉伸）。NativeList 行尾菜单保留自己的锚点。
+独立 Dropdown 默认与触发器水平居中对齐。可用 `.align(Align::Start)`、`.align(Align::Center)` 或 `.align(Align::End)` 覆盖，空间不足时会避让。Basic 菜单仅纵向滚动，iOS 保留系统回弹，Android 在内容可滚动时启用系统边缘反馈（Android 12 起通常为拉伸）。NativeList 行尾菜单保留自己的锚点。
 
 | 平台 | 默认行为 |
 | --- | --- |
 | iOS | 使用 NativeSelect 的原生 UIButton 展开 UIMenu，先结束窗口编辑。iOS 15–18 向下展开时贴触发器下边缘，向上时贴上边缘。iOS 26 及以上由 UIKit 隐藏触发器并使用系统预览动画，关闭后恢复。支持 SF Symbols 的 `.icon(...)` 和副标题。iOS 16 起固定从上往下的条目顺序。 |
 | Android | 统一使用 NativeSelect 的原生 PopupWindow，支持主题色勾选、SVG 图标和分组，子菜单在当前窗口内切换。 |
 | macOS | 使用 AppKit NSMenu，支持分组、子菜单、勾选、禁用、危险操作和 SF Symbols。macOS 14 起可显示分组标题，14.4 起支持副标题。 |
+| Windows | 使用 Win32 `TrackPopupMenuEx`。打开时读取触发器的实际边界，默认在下方水平居中，支持左、右对齐。系统负责避让屏幕边缘。支持分隔线、子菜单、勾选、禁用项和 SVG。需要自定义展开方向或连续勾选时用 `.native(false)`。 |
 | 其他桌面平台、Web 或显式 `.native(false)` | 使用 Basic DropdownMenu。支持 `.placement(...)`、`.align(...)`、`.max_height(px(280.))`、`.check_start(true)` 和 `.close_on_check(false)`。普通操作的 `.subtitle(...)` 显示在右侧，可作快捷键提示。 |
 
-Android 和 Basic 可使用 `.svg(ui::IconName::Download.markup())`。原生菜单的位置、关闭时机和动画遵循系统。快捷键文案不注册按键事件。
+Android、Windows 和 Basic 可使用 `.svg(ui::IconName::Download.markup())`。原生菜单的位置、关闭时机和动画遵循系统。快捷键文案不注册按键事件。
+
+在 Windows 交互桌面运行 `cargo test --locked --test windows_dropdown -- --ignored --nocapture`，可检查普通和文字触发器的居中效果以及显式左、右对齐。测试自动打开并关闭系统菜单，输出实际边界。
 
 ## NativeContextMenu 上下文菜单
 

@@ -4,10 +4,10 @@
 
 - **样式与动效底座**：完整接入 `nsh-ui` 的全部 56 个标准组件（`Button`、`Dialog`、`Sheet`、`Select`、`DataTable`、`Command`、`Tree`、`Toaster`、`ResizablePanelGroup`、`Stepper` 等），沿用其语义令牌、交互动效与设计规范，不重复造轮子。
 - **核心原生与扩展能力**：在 `nsh-ui` 之外提供自定义组件、预设和平台原生控件扩展：
-  - [`Dropdown`](docs/menus.md) 支持分组、子菜单、勾选和自定义触发器。默认与触发器水平居中，iOS、Android 和 macOS 使用系统菜单，其他平台使用 Basic。
+  - [`Dropdown`](docs/menus.md) 支持分组、子菜单、勾选和自定义触发器，默认与触发器水平居中。iOS、Android、macOS 和 Windows 默认使用系统菜单，其他平台使用 Basic。
   - `NativeList`：iOS `UICollectionView List` 分组列表（支持分组标题菜单、导航高亮联动、编辑多选、上下文菜单、Switch/Picker/Dropdown/Wheel/Input 与 **ColorPicker 颜色行**），Android、桌面及显式选择 Basic 的 iOS 使用 NSH Item 分组列表。
   - `NativeSheet` 在 iOS 使用系统 PageSheet 或 FormSheet，其他平台使用 `nsh_base::Sheet`。
-  - `NativeDialog`：通过 `ui::show_native_dialog(options)` 展示确认框和操作菜单，支持 iOS `UIAlertController`、Android `AlertDialog` 和 macOS `NSAlert`。
+  - [`NativeDialog`](docs/dialogs.md) 通过 `ui::show_native_dialog(options)` 展示确认框和操作菜单，支持 iOS `UIAlertController`、Android `AlertDialog`、macOS `NSAlert` 和 Windows 模态 `Task Dialog`。
   - `GlassEffect`：`ui::glass_available()` 检测 iOS 和 macOS 26 起的原生液态玻璃，旧版系统降级为主题卡片。
   - `ColorPicker`：基于 `nsh_base::color_picker` 与 `nsh-ui` 主题令牌构建，支持与 `NativeList` 颜色行无缝联动。
   - `Link`：基于 `nsh_base::link()` 的轻量主题超链接。

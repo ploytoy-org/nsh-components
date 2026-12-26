@@ -12,6 +12,12 @@
 
 macOS 通过 `ui::show_native_dialog(options).await` 在当前窗口展示 NSAlert。普通确认框和操作菜单在 NSH 挂载事务结束后打开，保留 AppKit 的缩放淡入、按钮顺序和快捷键。等待任务取消后关闭所属弹窗。
 
+Windows 通过 `ui::show_native_dialog(options).await` 调用 Win32 `TaskDialogIndirect`。标题栏沿用所属窗口的标题和系统外观，`.title(...)` 是主提示，`.description(...)` 是正文。含危险操作时显示警告图标，有取消按钮时优先聚焦取消。ActionSheet 同样使用普通横排按钮，取消排在最后。点击按钮返回其原始 ID。
+
+展示期间 Windows 禁用所属窗口，点击背景无法关闭。允许 `.close_on_escape(true)` 时，按 Esc 或点击标题栏关闭按钮返回 `action == None`。普通弹窗默认关闭该功能，ActionSheet 默认开启。组件在 UI 线程首次展示时用临时文件加载内置的 Common Controls v6 清单，宿主无需额外配置。没有可用窗口或系统对话框不可用时回退到 NSH。
+
+在有交互桌面的 Windows 环境运行 `cargo test --locked --lib modal_buttons_and_dismissal -- --ignored` 可自动打开并关闭真实弹窗，检查窗口禁用与恢复、按钮排列、默认焦点和返回值。
+
 输入弹窗、空操作列表和其他平台仍由 NSH 处理。需要手动调用 `closer()` 时保留 `options.show()`。
 
 ## Sheet

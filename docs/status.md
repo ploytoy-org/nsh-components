@@ -1,5 +1,18 @@
 # 进度与验收
 
+## 2026-12-27 Windows 原生 Dropdown 水平居中
+
+- Windows 独立 Dropdown 改用 Win32 `TrackPopupMenuEx`，默认沿触发器下边缘居中，支持显式 `Align::Start` 和 `Align::End`。右键菜单保持原有定位。
+- 真实 NSH 窗口在 100% 缩放下测得普通和文字触发器的中心均为 200，菜单中心从 109 移到 200。左右对齐分别贴合触发器的 40 和 360 两条边。未实测跨屏及其他 DPI。
+- 默认 59 项、Gallery 134 项测试通过，另单独运行真实菜单对齐测试。Win32 菜单项测试覆盖 SVG 位图、分隔线、子菜单、勾选、禁用和 ID 映射。格式、严格 Clippy、Gallery NSH 构建和 Windows Debug 链接通过。
+
+## 2026-12-27 Windows 原生弹窗与 Dropdown
+
+- Windows 的 `ui::show_native_dialog` 使用 Win32 Task Dialog。确认框和 ActionSheet 共用所属窗口的模态对话框，危险操作显示系统警告图标。输入框及直接调用 `options.show()` 仍由 NSH 处理。
+- Dropdown 默认与 NativeContextMenu 共用系统菜单，从触发器左下角展开。`.native(false)` 保留 Basic 和自定义对齐。无界面测试覆盖禁用项、取消、重新展开、子菜单选择和切回 Basic。
+- Windows 交互桌面实测三按钮横排、取消焦点、关闭与按钮返回值。独立 NSH 测试窗口确认所属窗口禁用和恢复、异步结果回传，以及 100% 缩放下菜单落点与按钮左下角一致。未覆盖多屏和不同缩放比例。
+- 默认 58 项、Gallery 133 项测试通过，真实弹窗测试单独运行通过。示例配置、格式、full、示例包、工作区严格 Clippy、Gallery NSH 构建和 Windows Debug 链接通过。
+
 ## 2026-12-27 iOS 18 原生文字触发器的菜单对齐
 
 - 移除旧版 iOS 独立 NativeTrigger 默认靠尾端的例外。iOS 26 以前的居中原生文字按钮按实际标题位置计算横向锚点，保留纵向定位、列表配件和显式对齐行为。

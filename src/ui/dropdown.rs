@@ -3,12 +3,15 @@ use crate::{theme::theme, ui};
 pub use nsh_base::MenuButtonItem as DropdownItem;
 use nsh_core::{overlay::Align, prelude::*};
 
+#[cfg(target_os = "windows")]
+mod windows;
+
 #[derive(Clone, Debug, PartialEq, Props)]
 pub struct DropdownProps {
     pub label: Prop<SharedString>,
     #[prop(default)]
     pub items: Prop<Vec<DropdownItem>>,
-    /// iOS、Android 和 macOS 默认使用系统菜单，其他平台使用 Basic。
+    /// iOS、Android、macOS 和 Windows 默认使用系统菜单，其他平台使用 Basic。
     #[prop(default = true)]
     pub native: Prop<bool>,
     /// 使用主色文字与双箭头，和菜单的渲染方式独立。
@@ -22,7 +25,7 @@ pub struct DropdownProps {
     pub trigger: Prop<Option<Slot>>,
     #[prop(default)]
     pub placement: Prop<Placement>,
-    /// 默认相对触发器水平居中，靠近窗口边缘时避让。
+    /// 默认相对触发器水平居中，靠近屏幕边缘时避让。
     #[prop(default = Align::Center)]
     pub align: Prop<Align>,
     /// Basic 菜单的最大高度。长列表使用可滚动的容器。
@@ -222,6 +225,48 @@ pub fn Dropdown(props: DropdownProps, cx: Scope<DropdownEvent>) -> impl IntoElem
             });
         if disabled.get() {
             return trigger.disabled(true).into_element();
+        }
+        if props.native.get() && nsh_core::element::os() == nsh_core::platform::Os::Windows {
+            let anchor = element_ref();
+            #[cfg(target_os = "windows")]
+            let align = props.align;
+            return trigger
+                .element_ref(&anchor)
+                .role(AccessibilityRole::Button)
+                .label(label)
+                .on_press(move |_: &()| {
+                    if disabled.get_untracked() || open.get_untracked() {
+                        return;
+                    }
+                    open.set(true);
+                    spawn(async move {
+                        #[cfg(target_os = "windows")]
+                        if let Some(node) = anchor.node()
+                            && let Some(choice) =
+                                windows::show(node, items.get_untracked(), align.get_untracked())
+                                    .await
+                        {
+                            open.set(false);
+                            if let Some(id) = choice {
+                                select(id);
+                            }
+                            return;
+                        }
+                        // 无界面环境没有 HWND，仍走 NSH 的桌面菜单通道。
+                        if let Some(bounds) = anchor.measure().await
+                            && !disabled.get_untracked()
+                        {
+                            let mut at = bounds.page;
+                            at.y += bounds.frame.size.height;
+                            let menu = items.with_untracked(|list| {
+                                ui::native_context_menu::desktop_items(list, false, select)
+                            });
+                            nsh_core::element::desktop::popup_menu_at(menu, at).await;
+                        }
+                        open.set(false);
+                    });
+                })
+                .into_element();
         }
         #[cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))]
         if props.native.get() && ui::system_controls::available() {
