@@ -62,8 +62,51 @@ class GitReleaseTests(TemporaryProject):
             self.assertNotIn("git push", result.stdout)
         else:
             self.assertEqual(result.returncode, 0, result.stderr)
+            if args[0] == "--notes":
+                return result.stdout
             self.assertEqual(result.stdout.splitlines()[-1],
                              f"git push --atomic origin HEAD refs/tags/v{args[-1]}")
+
+    def test_first_release_notes(self):
+        for message in ["feat: 添加  搜索", "chore: 依赖", "仅说明", "fix:无空格", "fix:",
+                        "feat(ios): 原生菜单\n第二行\n\nfix: 正文", "fix: 添加 搜索",
+                        "fix(android): 添加 搜索", "perf!: 优化滚动", "release: v1.0.0"]:
+            self.git("commit", "--allow-empty", "-m", message)
+        self.git("tag", "-a", "v1.0.0", "-m", "首版")
+        self.git("commit", "--allow-empty", "-m", "feat: 下个版本")
+        refs = self.git("show-ref")
+        notes = self.cli("--notes", "v1.0.0")
+        self.assertEqual(notes.split("## 安装说明")[0], (
+            "## 更新内容（v1.0.0）\n\n### 新增功能\n\n- 原生菜单\n\n"
+            "### 问题修复\n\n- 添加 搜索\n\n### 性能优化\n\n- 优化滚动\n\n"))
+        self.assertIn("universal", notes)
+        self.assertEqual(self.git("show-ref"), refs)
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def test_notes_use_previous_reachable_stable_version(self):
+        self.git("tag", "v0.1.9")
+        self.git("commit", "--allow-empty", "-m", "fix: 已发布")
+        self.git("tag", "-a", "v0.1.10", "-m", "上个版本")
+        self.git("commit", "--allow-empty", "-m", "feat: 本次新增")
+        self.git("tag", "v0.1.11-rc.1")
+        self.git("tag", "v2.0.0")
+        self.git("tag", "v0.1.12")
+        self.git("commit", "--allow-empty", "-m", "fix: 标签外")
+        self.git("tag", "v0.1.11")
+        notes = self.cli("--notes", "v0.1.12")
+        self.assertEqual(notes.split("## 安装说明")[0], (
+            "## 更新内容（v0.1.10 → v0.1.12）\n\n### 新增功能\n\n- 本次新增\n\n"))
+
+    def test_notes_without_matching_commits(self):
+        self.git("tag", "v1.0.0")
+        self.git("commit", "--allow-empty", "-m", "chore: 内部维护")
+        self.git("tag", "v1.0.1")
+        notes = self.cli("--notes", "v1.0.1")
+        self.assertIn("本次没有单独列出的更新。", notes)
+        self.assertNotIn("内部维护", notes)
+        self.assertIn("## 安装说明", notes)
+        self.cli("--notes", "v1.0.2", error="v1.0.2")
+        self.cli("--notes", "HEAD", error="vX.Y.Z")
 
     def test_commit_and_tag(self):
         self.cli(self.new)

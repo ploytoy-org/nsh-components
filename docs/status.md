@@ -1,9 +1,14 @@
 # 进度与验收
 
+## 2026-12-26 Gallery 发布说明
+
+- Gallery Release 按正式标签范围提取 `feat`、`fix` 和 `perf` 提交，按描述去重并保留各平台安装说明。可用 `tools/release.py --notes vX.Y.Z` 在本地预览，见[发布指南](release.md#发布说明)。
+- 本机发布脚本测试、示例配置和工作流语法检查通过。临时仓库验证了首次发布、版本范围、分组去重及无匹配提交的情况。尚未用新流程发布 GitHub Release。
+
 ## 2026-12-26 Gallery 发布环境修复
 
 - v0.1.0 的 Apple 任务在创建 nsh 链接时缺少 Cargo 的 bin 目录，Windows 两个任务缺少 unzip。安装脚本现会先创建目录并加入后续步骤的 PATH，Windows 使用系统目录中的 tar.exe 解压。
-- 本机使用官方 NSH 0.11.1 安装包验证 macOS 默认及自定义 Cargo 目录首次安装。两种 Windows ZIP 在 macOS 上通过 SHA-256、bsdtar 解压和 PE 架构检查。发布脚本测试和工作流语法检查通过。尚未在 GitHub runner 上运行修复后的流程。
+- 本机使用官方 NSH 0.11.1 安装包验证 macOS 默认及自定义 Cargo 目录首次安装。两种 Windows ZIP 在 macOS 上通过 SHA-256、bsdtar 解压和 PE 架构检查。发布脚本测试和工作流语法检查通过。用户已确认 Gallery Release 手动试跑的五个平台均编译通过。
 
 ## 2026-12-26 NSH 0.11.1
 

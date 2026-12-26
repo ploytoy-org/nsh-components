@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""准备 Gallery 本地发布提交和标签，或校验版本与产物。推送由用户手动执行。"""
+"""准备 Gallery 本地发布提交和标签，生成发布说明或校验版本与产物。推送由用户手动执行。"""
 
 import argparse
 import hashlib
@@ -19,6 +19,7 @@ GRADLE = GALLERY / "platform/android/app/build.gradle.kts"
 XCODE = GALLERY / f"platform/ios/{APP}.xcodeproj/project.pbxproj"
 VERSION_FILES = (Path("Cargo.toml"), Path("Cargo.lock"), GALLERY / "Cargo.toml",
                  MANIFEST, GRADLE, XCODE)
+NOTE_SECTIONS = {"feat": "新增功能", "fix": "问题修复", "perf": "性能优化"}
 ABIS = ("arm64-v8a", "armeabi-v7a", "x86_64")
 ASSETS = {
     "android-universal.apk", *(f"android-{abi}.apk" for abi in ABIS),
@@ -89,6 +90,59 @@ def git(root, *args):
         detail = result.stderr.strip() or result.stdout.strip()
         raise ValueError(f"git {args[0]} 失败，{detail}")
     return result.stdout.strip()
+
+
+def release_notes(root, tag):
+    require(tag.startswith("v"), "发布标签应为 vX.Y.Z")
+    current = parts(tag[1:])
+    require(git(root, "rev-parse", "--is-shallow-repository") == "false",
+            "生成发布说明需要完整的 Git 历史和标签")
+    ref = f"refs/tags/{tag}"
+    # 只比较当前标签可达的正式版本，排除其他分支和预发布标签。
+    candidates = []
+    for name in git(root, "tag", "--list", "v*", "--merged", ref).splitlines():
+        try:
+            version = parts(name[1:])
+        except ValueError:
+            continue
+        if version < current:
+            candidates.append((version, name))
+    if candidates:
+        previous = max(candidates)[1]
+        revision = f"refs/tags/{previous}..{ref}"
+        heading = f"## 更新内容（{previous} → {tag}）"
+    else:
+        revision = ref
+        heading = f"## 更新内容（{tag}）"
+
+    # 仅看提交首行。按新到旧遍历，同一描述只保留首次出现的分类。
+    log = git(root, "log", "--no-merges", "--topo-order", "-z", "--format=%B", revision, "--")
+    groups = {kind: [] for kind in NOTE_SECTIONS}
+    seen = set()
+    for message in log.split("\0"):
+        match = re.fullmatch(r"([a-z]+)(?:\([^()]+\))?!?:[ \t]+(\S.*)", message.partition("\n")[0])
+        if not match or match[1] not in groups:
+            continue
+        description = " ".join(match[2].split())
+        if description not in seen:
+            seen.add(description)
+            groups[match[1]].append(f"- {description}")
+
+    sections = [heading]
+    for kind, title in NOTE_SECTIONS.items():
+        if groups[kind]:
+            sections.append(f"### {title}\n\n" + "\n".join(groups[kind]))
+    if not seen:
+        sections.append("本次没有单独列出的更新。")
+    sections.append(
+        "## 安装说明\n\n"
+        "- Android 不确定架构时请选择 universal。默认使用临时签名，若与旧版签名冲突，请先备份数据再卸载旧版重装。\n"
+        "- iOS IPA 需自行签名。\n"
+        "- macOS 仅支持 Apple Silicon，使用本地签名，未经 Apple 公证。\n"
+        "- Windows ZIP 请完整解压后运行。\n"
+        "- Linux x64 使用 GTK 4。"
+    )
+    return "\n\n".join(sections)
 
 
 def release(root, version, *, retag=False):
@@ -177,10 +231,13 @@ def main():
     actions.add_argument("--retag", metavar="X.Y.Z", help="在 HEAD 重建当前版本的本地附注标签")
     actions.add_argument("--check", action="store_true", help="核对工作区版本")
     actions.add_argument("--check-tag", metavar="vX.Y.Z", help="核对发布标签")
+    actions.add_argument("--notes", metavar="vX.Y.Z", help="从本地标签历史生成 Markdown 发布说明")
     actions.add_argument("--finalize", type=Path, metavar="目录", help="校验并重命名本次构建产物")
     args = parser.parse_args()
     try:
-        if args.retag is not None:
+        if args.notes is not None:
+            print(release_notes(ROOT, args.notes))
+        elif args.retag is not None:
             release(ROOT, args.retag, retag=True)
         elif args.version is not None or args.prepare is not None:
             release(ROOT, args.version if args.version is not None else args.prepare)
