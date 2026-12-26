@@ -39,7 +39,10 @@ pub(super) fn body(
         let system_menu = prefer_native
             && matches!(
                 nsh_core::element::os(),
-                nsh_core::platform::Os::Ios | nsh_core::platform::Os::Android
+                nsh_core::platform::Os::Ios
+                    | nsh_core::platform::Os::Android
+                    | nsh_core::platform::Os::MacOs
+                    | nsh_core::platform::Os::Windows
             );
         let mut body = view()
             .pb_safe_area_plus(px(24.))
@@ -285,6 +288,18 @@ fn context_menu(
                 .iter()
                 .map(|action| nsh_base::MenuButtonItem::new(action.clone(), action.clone()))
                 .collect::<Vec<_>>();
+            if matches!(
+                nsh_core::element::os(),
+                nsh_core::platform::Os::MacOs | nsh_core::platform::Os::Windows
+            ) {
+                return ui::native_context_menu()
+                    .trigger(content)
+                    .items(items)
+                    .on_select(move |id: &SharedString| {
+                        send(&key, ListAction::Menu(id.to_string()))
+                    })
+                    .into_element();
+            }
             return nsh_base::context_menu()
                 .trigger(content)
                 .items(items)

@@ -39,10 +39,32 @@ fn actions() -> impl IntoElement {
 
 Android 和 Basic 可使用 `.svg(ui::IconName::Download.markup())`。原生菜单的位置、关闭时机和动画遵循系统。快捷键文案不注册按键事件。
 
+## NativeContextMenu 上下文菜单
+
+`ui::native_context_menu()` 复用 `DropdownItem` 和 `.on_select(...)`。macOS 与 Windows 通过 NSH 的 `popup_menu_at` 在右键位置打开系统菜单。内联分组之间使用分隔线，支持子菜单、SVG 图标、禁用项和受控勾选。系统决定危险操作的颜色和副标题的可见性。
+
+```rust
+use nsh_components::{core::prelude::*, ui::{self, DropdownItem}};
+
+fn file_menu() -> impl IntoElement {
+    let pinned = signal(false);
+    ui::native_context_menu()
+        .trigger(view().p_4().child("项目笔记"))
+        .items(move || vec![DropdownItem::new("pin", "置顶").checked(pinned.get())])
+        .on_select(move |id: &SharedString| {
+            if id.as_str() == "pin" {
+                pinned.update(|value| *value = !*value);
+            }
+        })
+}
+```
+
+Linux 以及显式设置 `.native(false)` 的桌面应用使用共享菜单。手机上长按打开共享 Sheet，滚动取消长按。只需要长按事件时可直接使用 `view().on_long_press(move || { /* 处理长按 */ })`。需要自行组合菜单内容或控制开关状态时继续使用 `ui::context_menu()`。
+
 ## 示例与回归
 
 - `gallery::page("dropdown")` 位于「原生扩展与自定义组件」，展示两种触发器、原生项目菜单、分组、单选与多选、40 项滚动菜单、弹出方向、勾选位置和禁用状态。
 - `gallery::page("dropdown-menu")` 保留官方组合式 `ui::dropdown_menu()` 示例，适合逐项构造菜单内容。
-- `context-menu` 演示右键和长按，`popover` 演示编辑宽度，`tooltip` 演示悬停提示。
+- `context-menu` 对照系统优先和共享两种右键、长按菜单，`popover` 演示编辑宽度，`tooltip` 演示悬停提示。
 
 运行 `cargo test --locked --features gallery --test menus --test catalog` 检查目录、动作回传、同名禁用项、自定义触发器和连续勾选。系统菜单的布局、手势与软键盘需要另在对应平台验证。

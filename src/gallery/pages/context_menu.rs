@@ -1,7 +1,20 @@
 use crate::gallery::section_desc;
 use crate::theme::theme;
-use crate::ui::{self, MenuItemVariant};
+use crate::ui::{self, DropdownItem, MenuItemVariant};
 use nsh_core::prelude::*;
+
+fn area(id: &'static str, label: &'static str) -> View {
+    view()
+        .test_id(id)
+        .p_6()
+        .items_center()
+        .justify_center()
+        .rounded(px(12.))
+        .border_1()
+        .border_color(|| theme().border)
+        .bg(|| theme().muted)
+        .child(text(label))
+}
 
 pub fn render() -> impl IntoElement {
     let last = signal("尚未选择");
@@ -16,19 +29,37 @@ pub fn render() -> impl IntoElement {
             ui::card_content()
                 .gap_3()
                 .child(
+                    ui::native_context_menu()
+                        .trigger(area("native-touch", "NativeContextMenu · 优先系统菜单"))
+                        .items(move || {
+                            vec![
+                                DropdownItem::new("rename", "重命名"),
+                                DropdownItem::submenu(
+                                    "移动到",
+                                    [
+                                        DropdownItem::new("archive", "归档"),
+                                        DropdownItem::new("trash", "废纸篓").disabled(true),
+                                    ],
+                                ),
+                                DropdownItem::section(
+                                    "",
+                                    [DropdownItem::new("meta", "显示详细信息")
+                                        .checked(show_meta.get())],
+                                ),
+                                DropdownItem::new("delete", "删除").destructive(true),
+                            ]
+                        })
+                        .on_select(move |id: &SharedString| match id.as_str() {
+                            "rename" => last.set("重命名"),
+                            "archive" => last.set("归档"),
+                            "meta" => show_meta.update(|value| *value = !*value),
+                            "delete" => last.set("删除"),
+                            _ => {}
+                        }),
+                )
+                .child(
                     ui::context_menu()
-                        .trigger(
-                            view()
-                                .test_id("touch")
-                                .p_6()
-                                .items_center()
-                                .justify_center()
-                                .rounded(px(12.))
-                                .border_1()
-                                .border_color(|| theme().border)
-                                .bg(|| theme().muted)
-                                .child(text("桌面右键或手机长按此区域")),
-                        )
+                        .trigger(area("touch", "ContextMenu · 共享菜单"))
                         .child(
                             ui::dropdown_menu_item()
                                 .on_select(move || last.set("重命名"))

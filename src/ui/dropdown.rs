@@ -47,7 +47,7 @@ pub enum DropdownEvent {
     Select(SharedString),
 }
 
-fn available(items: &[DropdownItem], id: &str) -> bool {
+pub(super) fn available(items: &[DropdownItem], id: &str) -> bool {
     items.iter().any(|item| {
         !item.disabled
             && if item.items.is_empty() {
@@ -58,7 +58,7 @@ fn available(items: &[DropdownItem], id: &str) -> bool {
     })
 }
 
-fn entries(
+pub(super) fn entries(
     items: &[DropdownItem],
     single: bool,
     parent_disabled: bool,

@@ -1,5 +1,12 @@
 # 进度与验收
 
+## 2026-12-27 桌面右键菜单、iOS Select 与横屏面板
+
+- 新增 `ui::native_context_menu()`，使用 DropdownItem 数据。macOS 和 Windows 走桌面系统菜单，Linux 使用共享菜单，手机长按打开共享面板。原有 `ui::context_menu()` 保留。Basic NativeList 行右键跟随原生控件偏好。
+- macOS 27.2.1 的 Gallery 实际窗口验证了 ContextMenu 示例和 NativeList 行右键，截图确认 NSMenu 的分隔线、勾选和子菜单。无界面测试覆盖 macOS、Windows 的菜单选择与取消、Linux 右键和两种手机平台的长按。未在 Windows 上构建或实测。
+- iOS 18.1 模拟器验证普通触发器搭配原生 Select 菜单向上和向下展开的位置。横屏 NativeSheet 直接打开后从 40% 拖至 60%，旋转后保持档位，可下拉关闭。横屏嵌套 FormSheet 的系统中档原本会失效，改用半高档后已验证逐层下拉关闭。原生 Select 面板旋转后仍保持半高。iOS 15 的大档回退仅做逻辑测试，未做真机验证。
+- 默认测试 56 项、Gallery 测试 129 项通过。示例配置、格式、full、示例包、工作区严格 Clippy、发布清单和 iOS 模拟器 Debug 构建通过。
+
 ## 2026-12-26 iOS 分区嵌套 NativeSheet 下拉关闭
 
 - iOS Gallery 开启「分区嵌套 NativeSheet」后，「组件示例」目录所在面板使用和调试首页入口相同的单档高度，保留抓手，取消中间停靠档。iOS 16 起为 85%，iOS 15 由 NSH 映射到系统大档。其他分区、其他平台与多档示例不变。

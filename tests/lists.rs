@@ -648,13 +648,12 @@ mod gallery_test {
             app.screen().input_text("label:工作区名称").unwrap()
         );
         app.right_click("text:工作区名称").unwrap();
-        assert!(!app.screen().texts().contains(&"恢复默认名称"));
-        assert!(!app.screen().texts().contains(&"复制标题"));
+        assert!(app.menu().is_none());
         app.right_click("text:别名").unwrap();
-        app.press("text:清空名称").unwrap();
+        app.choose_menu_item("清空名称").unwrap();
         app.wait_for("text:最近动作：别名 · 清空名称").unwrap();
         app.right_click("text:别名").unwrap();
-        app.press("text:恢复默认名称").unwrap();
+        app.choose_menu_item("恢复默认名称").unwrap();
         app.wait_for("text:最近动作：别名 · 恢复默认名称").unwrap();
         for title in [
             "主题模式",
@@ -664,9 +663,8 @@ mod gallery_test {
             "仅一个 Item",
         ] {
             app.right_click(&format!("text:{title}")).unwrap();
-            app.press("text:复制标题").unwrap();
-            app.wait_for_gone("text:复制标题", std::time::Duration::from_secs(1))
-                .unwrap();
+            app.choose_menu_item("复制标题").unwrap();
+            assert!(app.menu().is_none());
             app.wait_for(&format!("text:最近动作：{title} · 复制标题"))
                 .unwrap();
         }

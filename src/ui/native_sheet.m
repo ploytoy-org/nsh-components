@@ -88,6 +88,11 @@ static BOOL enabledThumb(UIView *view) {
         content = content.superview;
     }
     if (!content || [content isKindOfClass:UIWindow.class]) return;
+    // 紧凑高度下 UIKit 默认改为全屏，贴底呈现才能继续使用档位和下拉关闭。
+    UIViewController *owner = (UIViewController *)content.nextResponder;
+    while (owner.parentViewController) owner = owner.parentViewController;
+    owner.sheetPresentationController.prefersEdgeAttachedInCompactHeight = YES;
+
     NSHCSheetControlDrag *drag = [[NSHCSheetControlDrag alloc] initWithTarget:nil action:NULL];
     drag.minimumPressDuration = 0;
     drag.cancelsTouchesInView = NO;

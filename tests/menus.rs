@@ -262,3 +262,53 @@ fn android_top_inset_moves_trigger_and_popover_together() {
     assert_eq!(inset_button - button, px(80.));
     assert_eq!(inset_panel - panel, px(80.));
 }
+
+fn mount_context_page(os: Os) -> Headless {
+    let mut cfg = EngineConfig::new(nsh_testing::windowed_root::<ContextPage>());
+    cfg.environment.os = os;
+    cfg.environment.idiom = if os.is_desktop() {
+        Idiom::Desktop
+    } else {
+        Idiom::Phone
+    };
+    cfg.viewport = Size::new(px(390.), px(820.));
+    let mut app = Headless::start(cfg).unwrap();
+    app.first_render().unwrap();
+    app
+}
+
+#[test]
+fn desktop_context_menu_cancel_submenu_and_controlled_check() {
+    for os in [Os::MacOs, Os::Windows] {
+        let mut app = mount_context_page(os);
+        app.right_click("id:native-touch").unwrap();
+        let menu = app.menu().unwrap();
+        assert_eq!(menu[1].label, "移动到 > 归档");
+        assert!(menu[2].disabled);
+        assert_eq!(menu[3].checked, Some(true));
+        app.close_menu().unwrap();
+        assert!(app.shows("最近动作：尚未选择 · 详细信息：显示"));
+        app.right_click("id:native-touch").unwrap();
+        app.choose_menu_item("显示详细信息").unwrap();
+        app.right_click("id:native-touch").unwrap();
+        assert_eq!(app.menu().unwrap()[3].checked, Some(false));
+        app.choose_menu_item("移动到 > 归档").unwrap();
+        app.wait_for("最近动作：归档 · 详细信息：隐藏").unwrap();
+    }
+}
+
+#[test]
+fn context_menu_falls_back_to_right_click_or_touch_hold() {
+    for os in [Os::Linux, Os::Ios, Os::Android] {
+        let mut app = mount_context_page(os);
+        if os.is_desktop() {
+            app.right_click("id:native-touch").unwrap();
+        } else {
+            app.long_press("id:native-touch").unwrap();
+        }
+        assert!(app.menu().is_none());
+        app.wait_for("重命名").unwrap();
+        app.press("重命名").unwrap();
+        app.wait_for("最近动作：重命名 · 详细信息：显示").unwrap();
+    }
+}

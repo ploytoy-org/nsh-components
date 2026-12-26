@@ -221,6 +221,57 @@ pub(super) fn handle() -> View {
         )
 }
 
+// UIKit 在紧凑高度停用系统 Medium。呈现前保证至少有一个可用档位，
+// 同时让受控值、初始值、背板与事件使用同一套标识。
+#[derive(Clone, Copy)]
+struct IosDetents {
+    custom: bool,
+}
+
+impl IosDetents {
+    fn resolve(self, stop: SheetDetent) -> SheetDetent {
+        if self.custom && stop == SheetDetent::Medium {
+            SheetDetent::Fraction(Percentage(0.5))
+        } else {
+            stop
+        }
+    }
+
+    fn stops(self, mut stops: Vec<SheetDetent>) -> Vec<SheetDetent> {
+        if self.custom {
+            for stop in &mut stops {
+                *stop = self.resolve(*stop);
+            }
+        } else if !stops.is_empty() && !stops.contains(&SheetDetent::Large) {
+            // iOS 15 也会把较小的比例和固定高度折算为 Medium。
+            stops.push(SheetDetent::Large);
+        }
+        stops
+    }
+
+    fn requested(self, stops: &[SheetDetent], next: SheetDetent) -> SheetDetent {
+        stops
+            .iter()
+            .copied()
+            .find(|stop| self.resolve(*stop) == next)
+            .unwrap_or(next)
+    }
+}
+
+#[test]
+fn compact_sheet_keeps_active_stops_and_reports_the_requested_detent() {
+    use SheetDetent::{Fraction, Large, Medium};
+    let current = IosDetents { custom: true };
+    let half = Fraction(Percentage(0.5));
+    assert_eq!(current.stops(vec![Medium, Large]), [half, Large]);
+    assert_eq!(current.requested(&[Medium, Large], half), Medium);
+    assert_eq!(current.requested(&[half], half), half);
+    let legacy = IosDetents { custom: false };
+    assert_eq!(legacy.stops(vec![Medium]), [Medium, Large]);
+    assert_eq!(legacy.stops(vec![half, Large]), [half, Large]);
+    assert!(legacy.stops(vec![]).is_empty());
+}
+
 /// 跨平台原生底部表单组件：
 /// - **iOS**：使用系统原生 `UISheetPresentationController`（`PageSheet` / `FormSheet`），支持 `detents`、系统抓手、手势缩放与内部 `nav_stack`。
 /// - **Android / 桌面端 / Web**：自动回退为通用的 `nsh_base::Sheet`（底部弹出、背景遮罩、抓手与下滑关闭，支持拖动切换 `detents`）。
@@ -241,6 +292,13 @@ pub fn NativeSheet(props: NativeSheetProps, cx: Scope<NativeSheetEvent>) -> impl
         when(
             move || open.get(),
             move || {
+                let ios = IosDetents {
+                    #[cfg(target_os = "ios")]
+                    custom: objc2::available!(ios = 16.0),
+                    #[cfg(not(target_os = "ios"))]
+                    custom: true,
+                };
+                let map = move |stop| ios.resolve(stop);
                 let mut modal = nsh_base::dialog()
                     .presentation(move || {
                         if form.get() {
@@ -250,12 +308,13 @@ pub fn NativeSheet(props: NativeSheetProps, cx: Scope<NativeSheetEvent>) -> impl
                         }
                     })
                     .grabber(move || grabber.get())
-                    .detents(move || detents.get())
-                    .detent(move || detent.get())
-                    .default_detent(move || default_detent.get())
-                    .largest_undimmed_detent(move || largest_undimmed.get())
+                    .detents(move || ios.stops(detents.get()))
+                    .detent(move || detent.get().map(map))
+                    .default_detent(move || default_detent.get().map(map))
+                    .largest_undimmed_detent(move || largest_undimmed.get().map(map))
                     .on_detent_change(move |next: &SheetDetent| {
-                        cx.emit(NativeSheetEvent::DetentChange(*next));
+                        let requested = detents.with_untracked(|stops| ios.requested(stops, *next));
+                        cx.emit(NativeSheetEvent::DetentChange(requested));
                     })
                     .on_cancel(move || {
                         cx.emit(NativeSheetEvent::Cancel);

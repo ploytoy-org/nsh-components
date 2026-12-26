@@ -18,6 +18,7 @@ nsh-components/
 │   │   ├── haptics.rs         公开 haptics 模块、滑块分档限流与旧款 iPhone 的 AudioServices 降级
 │   │   ├── link.rs            Link 轻量主题超链接
 │   │   ├── macos.rs / macos.m AppKit 控件和 NSMenu 的注册、属性与事件
+│   │   ├── native_context_menu.rs 桌面原生右键菜单与共享长按菜单
 │   │   ├── native_dialog.rs   NativeDialog 入口，native_dialog/ 下为 Android 与 macOS 适配
 │   │   ├── native_list/       NativeList 跨平台模型、Basic 分组列表（NSH Item）、取色弹层与 iOS UICollectionView List（mod.rs / basic.rs / basic.m / color.rs / ios.rs / table.m）
 │   │   ├── native_select/     NativeSelect（iOS Dropdown/Wheel/Sheet、Android Dropdown/Dialog，mod.rs / ios.rs / android.rs / Select.m / Select.h，与 NativeList 共用 iOS 滚轮弹层）

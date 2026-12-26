@@ -3,7 +3,7 @@
 面向 [NSH](https://github.com/longbridge/nsh) 的跨平台 Rust 组件库，定位为 [nsh-ui](https://github.com/native-shell/nsh-ui) 的薄封装与平台原生扩展层：
 
 - **样式与动效底座**：完整接入 `nsh-ui` 的全部 56 个标准组件（`Button`、`Dialog`、`Sheet`、`Select`、`DataTable`、`Command`、`Tree`、`Toaster`、`ResizablePanelGroup`、`Stepper` 等），沿用其语义令牌、交互动效与设计规范，不重复造轮子。
-- **核心原生与扩展能力**：在 `nsh-ui` 之外提供 9 项专属组件/预设，以及平台原生控件扩展：
+- **核心原生与扩展能力**：在 `nsh-ui` 之外提供自定义组件、预设和平台原生控件扩展：
   - [`Dropdown`](docs/menus.md) 支持分组、子菜单、勾选和自定义触发器。默认与触发器水平居中，iOS、Android 和 macOS 使用系统菜单，其他平台使用 Basic。
   - `NativeList`：iOS `UICollectionView List` 分组列表（支持分组标题菜单、导航高亮联动、编辑多选、上下文菜单、Switch/Picker/Dropdown/Wheel/Input 与 **ColorPicker 颜色行**），Android、桌面及显式选择 Basic 的 iOS 使用 NSH Item 分组列表。
   - `NativeSheet` 在 iOS 使用系统 PageSheet 或 FormSheet，其他平台使用 `nsh_base::Sheet`。
@@ -13,6 +13,7 @@
   - `Link`：基于 `nsh_base::link()` 的轻量主题超链接。
   - `SearchField`：基于 `nsh-ui::InputGroup` 的搜索框预设函数。
   - [Tabs](#tabs-与官方-nshtabs) 提供胶囊和下划线两种水平选项卡。
+  - [NativeContextMenu](docs/menus.md#nativecontextmenu-上下文菜单) 在 macOS 和 Windows 上使用系统右键菜单，在手机上长按打开共享面板。
   - 平台原生扩展：`system_button`（含 iOS 和 macOS 26 Glass / ProminentGlass）、`system_switch`、`system_slider`、`native_select`（iOS Dropdown/Wheel/Sheet、Android Dropdown/Dialog、macOS NSMenu，其他桌面平台回退 `nsh-ui::Select`），以及 [原生 Toast](docs/dialogs.md#原生-toast)（`native_toast` / `native_toaster`）。iOS 顶部胶囊可逐条上滑关闭，Android 在窗口底部显示最上层消息。两端短提示独立计时，支持恢复未过期的提示和居中加载提示。
 
 启用 `gallery` 后，通过 `gallery::home()` 挂载基于 NSH 原生 `nav_stack` + `NativeList` 构建的 65 项组件目录（含调试首页、组件总览、主题切换与关于页），或用 `gallery::page("native-list")` 单独嵌入单页。独立示例 `gallery::home_with_persisted_theme()` 首次启动或读取旧「默认」主色时使用 `ocean`，保留已保存的预设和自定义颜色。嵌入式 `gallery::home()` 沿用宿主主题。主题支持 9 个预设和自定义 RGB 主色，使用 `theme::from_seed(0x2563eb).over(&base)` 保留宿主其他令牌。各平台验证情况见[进度与验收](docs/status.md)。TSX 接口留待 Rust API 稳定后统一设计。
@@ -134,7 +135,7 @@ ui::tabs()
 
 ### NativeList Basic 列表
 
-`native_list(model, true, on_action)` 使用 NSH Item 排版。Basic 列表在 iOS、Android 和 macOS 默认优先使用原生开关和选择器，移动端还使用原生上下文菜单。可通过 `native_list_with_options` 传入 `NativeListOptions::default().native_controls(false)`，或在移动端和 macOS 示例中关闭「选项 → 优先原生控件」。导航行按 `ListModel::opened` 的行 ID 保持高亮，返回时由宿主清空。
+`native_list(model, true, on_action)` 使用 NSH Item 排版。Basic 列表在 iOS、Android 和 macOS 默认优先使用原生开关和选择器，移动端、macOS 和 Windows 还使用原生上下文菜单。可通过 `native_list_with_options` 传入 `NativeListOptions::default().native_controls(false)`，或在移动端、macOS 和 Windows 示例中关闭「选项 → 优先原生控件」。导航行按 `ListModel::opened` 的行 ID 保持高亮，返回时由宿主清空。
 
 Android 的 Basic 行长按菜单按整行居中，行尾选择器仍靠右展开，独立原生 Select 默认居中。系统开关默认使用胶囊样式，可用 `.android_switch_style(ui::AndroidSwitchStyle::Compact)` 切换为紧凑轨道。轨道颜色跟随滑块位置变化。
 

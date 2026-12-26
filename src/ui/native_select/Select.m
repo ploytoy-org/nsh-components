@@ -173,6 +173,7 @@ UINavigationController *NSHShowSelectPanel(UIViewController *vc, NSDictionary *s
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:panel];
     nav.modalPresentationStyle = UIModalPresentationPageSheet;
     UISheetPresentationController *sheet = nav.sheetPresentationController;
+    sheet.prefersEdgeAttachedInCompactHeight = YES;
     if (panel.wheel) {
         if (!panel.rows.count) return nil;
         if (@available(iOS 16.0, *)) {
@@ -181,7 +182,7 @@ UINavigationController *NSHShowSelectPanel(UIViewController *vc, NSDictionary *s
                     return MIN(264., context.maximumDetentValue);
                 }]];
         } else {
-            sheet.detents = @[UISheetPresentationControllerDetent.mediumDetent];
+            sheet.detents = @[UISheetPresentationControllerDetent.mediumDetent, UISheetPresentationControllerDetent.largeDetent];
         }
     } else {
         nav.navigationBarHidden = !panel.title.length;
@@ -200,6 +201,9 @@ UINavigationController *NSHShowSelectPanel(UIViewController *vc, NSDictionary *s
                     CGFloat maximum = expand ? MAX(1,available - 1) : available;
                     return MIN(maximum, MAX(120., MIN(weakPanel.fittingHeight, cap)));
                 }];
+        } else {
+            // iOS 15 横屏没有可用的中档，保留大档供系统切换。
+            expand = YES;
         }
         sheet.detents = expand ? @[initial, UISheetPresentationControllerDetent.largeDetent] : @[initial];
     }
@@ -226,7 +230,7 @@ UINavigationController *NSHShowSelectPanel(UIViewController *vc, NSDictionary *s
 
 @implementation NSHCSelect
 - (CGPoint)menuAttachmentPointForConfiguration:(UIContextMenuConfiguration *)configuration {
-    // 独立选择器的触摸区域可能占满整行，菜单仍贴着尾部箭头。
+    // 列表配件保留尾端锚点，独立触发器按调用方的对齐设置定位。
     NSString *align = self.selectionState[@"align"];
     id offset = self.selectionState[@"edgeOffset"];
     CGFloat width = CGRectGetWidth(self.bounds);
@@ -238,8 +242,8 @@ UINavigationController *NSHShowSelectPanel(UIViewController *vc, NSDictionary *s
     if (@available(iOS 26.0, *)) {
         return CGPointMake(x, CGRectGetMidY(self.bounds));
     }
-    // 旧版 Dropdown 展开时仍能看到触发器，菜单贴着空间更充足的一侧。
-    if (self.selectionState[@"actions"] && self.window) {
+    // 旧系统上 NSH 绘制的触发器仍可见，菜单贴着空间更充足的一侧。
+    if ((self.selectionState[@"actions"] || !self.configuration) && self.window) {
         CGRect trigger = [self convertRect:self.bounds toView:self.window];
         BOOL below = CGRectGetMidY(trigger) <= CGRectGetMidY(self.window.safeAreaLayoutGuide.layoutFrame);
         return CGPointMake(x, below ? CGRectGetMaxY(self.bounds) : CGRectGetMinY(self.bounds));

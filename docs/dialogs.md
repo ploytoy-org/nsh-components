@@ -22,6 +22,8 @@ Android 的原生 Slider 从按下到松手或取消由系统 SeekBar 跟踪，�
 
 Android 和桌面端的 NativeSheet 配置了停靠档位时，超过最高档仍可上拉回弹。面板底色延伸到回弹时露出的区域，随 `.panel_background(...)` 更新，不增加底部内边距，也不改变 `.edge_to_edge(true)` 的可滚动范围。如果内容区底部另有底色，可用 `.stretch_background(|| Some(rgb(0xf2f2f7).into()))` 单独指定回弹露出的颜色。返回 `None` 时恢复跟随面板底色。
 
+iPhone 横屏等紧凑高度环境下，NativeSheet 和原生 Select、Wheel 面板使用 UIKit 的贴底呈现，保留系统拖动手势。系统 `Medium` 在紧凑高度不可用。iOS 16 起 NativeSheet 将它映射为可用高度的 50%，回调仍返回调用方配置的档位。iOS 15 仅支持系统中档和大档，组件会为只有中档的配置补充大档，横屏可下拉关闭，无法停靠在半高。
+
 iOS 的 NativeSheet 内，从可用的 Slider、ColorPicker 色区或通道滑块起拖时，手势留给控件。内嵌和 Popover 取色器共用这一行为。标题、抓手和其他内容区域仍可按系统规则切换档位、关闭或滚动。
 
 iOS 15–18 上，NativeSheet 和原生 Select 面板在所属窗口的页面后方放置黑色衬底。拖到较高档位时，UIKit 缩小后方页面并切换白色状态栏文字，露出的区域为黑色。关闭时移除衬底，窗口底色保持不变。iOS 26 及以上沿用系统行为。

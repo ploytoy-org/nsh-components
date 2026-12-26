@@ -184,7 +184,7 @@ impl NativeSelect {
         self
     }
 
-    /// 下拉菜单的水平对齐方式。Android 独立原生菜单默认居中，列表配件和桌面默认贴尾端。
+    /// 下拉菜单的水平对齐方式。Android 独立菜单和 iOS 15–18 普通独立触发器默认居中，列表配件和桌面默认贴尾端。
     pub fn dropdown_align(mut self, align: Align) -> Self {
         self.dropdown_align = Some(align);
         self
@@ -538,13 +538,17 @@ impl NativeSelect {
             let on_tap = row.as_mut().and_then(|r| r.on_tap.take());
             let row_open = row.as_ref().map(|r| r.open);
             let label = row.as_ref().map(|r| r.label.clone());
-            let align = snapshot.dropdown_align.unwrap_or(
-                if cfg!(target_os = "android") && row.is_none() {
+            #[cfg(target_os = "ios")]
+            let center = !system && !objc2::available!(ios = 26.0);
+            #[cfg(not(target_os = "ios"))]
+            let center = cfg!(target_os = "android");
+            let align = snapshot
+                .dropdown_align
+                .unwrap_or(if row.is_none() && center {
                     Align::Center
                 } else {
                     Align::End
-                },
-            );
+                });
             let header = row.as_ref().is_some_and(|r| r.header);
             let items: Vec<_> = snapshot
                 .items
