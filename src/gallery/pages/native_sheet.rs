@@ -165,10 +165,13 @@ struct StackBodyProps {
 
 #[component]
 fn StackBody(props: StackBodyProps, cx: Scope<NoEvent>) -> impl IntoElement {
-    let android = nsh_core::element::os() == nsh_core::platform::Os::Android;
+    let os = nsh_core::element::os();
     ui::page_scroll(scroll())
         .flex_1()
-        .when(android, |s| s.bg(|| theme().background))
+        .when(
+            os == nsh_core::platform::Os::Android || os.is_desktop(),
+            |s| s.bg(|| theme().background),
+        )
         .content_inset(move || cx.insets())
         .child(view().p_4().gap_3().child(props.children))
 }

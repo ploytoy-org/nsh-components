@@ -184,10 +184,15 @@ impl NativeSelect {
         self
     }
 
-    /// 下拉菜单的水平对齐方式。Android 独立菜单和 iOS 15–18 普通独立触发器默认居中，列表配件和桌面默认贴尾端。
+    /// 下拉菜单的水平对齐方式。桌面、Android 和 iOS 15–18 的普通独立菜单默认居中，列表配件默认贴尾端。
     pub fn dropdown_align(mut self, align: Align) -> Self {
         self.dropdown_align = Some(align);
         self
+    }
+
+    fn menu_align(&self, trailing: bool) -> Align {
+        self.dropdown_align
+            .unwrap_or(if trailing { Align::End } else { Align::Center })
     }
 
     /// 原生下拉菜单锚点从首端或尾端向内偏移的距离，居中时忽略。
@@ -391,16 +396,9 @@ impl NativeSelect {
         if mode == SelectMode::Basic {
             let item_data = data.clone();
             let value_data = data.clone();
-            let mut select =
-                nsh_ui::select()
-                    .cover(data.cover)
-                    .align(data.dropdown_align.unwrap_or(
-                        if cfg!(any(target_os = "ios", target_os = "android")) {
-                            Align::Start
-                        } else {
-                            Align::End
-                        },
-                    ));
+            let mut select = nsh_ui::select()
+                .cover(data.cover)
+                .align(data.menu_align(false));
             if !data.arrow {
                 select = select.icon_class("hidden");
             }
@@ -538,17 +536,10 @@ impl NativeSelect {
             let on_tap = row.as_mut().and_then(|r| r.on_tap.take());
             let row_open = row.as_ref().map(|r| r.open);
             let label = row.as_ref().map(|r| r.label.clone());
+            let trailing = row.is_some();
             #[cfg(target_os = "ios")]
-            let center = !system && !objc2::available!(ios = 26.0);
-            #[cfg(not(target_os = "ios"))]
-            let center = cfg!(target_os = "android");
-            let align = snapshot
-                .dropdown_align
-                .unwrap_or(if row.is_none() && center {
-                    Align::Center
-                } else {
-                    Align::End
-                });
+            let trailing = trailing || system || objc2::available!(ios = 26.0);
+            let align = snapshot.menu_align(trailing);
             let header = row.as_ref().is_some_and(|r| r.header);
             let items: Vec<_> = snapshot
                 .items
@@ -904,6 +895,16 @@ impl NativeSelect {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn standalone_menu_centers_and_accessory_keeps_trailing_alignment() {
+        let select = native_select(vec![]);
+        assert_eq!(select.menu_align(false), Align::Center);
+        assert_eq!(select.menu_align(true), Align::End);
+        let select = select.dropdown_align(Align::Start);
+        assert_eq!(select.menu_align(false), Align::Start);
+        assert_eq!(select.menu_align(true), Align::Start);
+    }
 
     #[test]
     fn sheet_measures_adjacent_groups_and_optional_titles() {

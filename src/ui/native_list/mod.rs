@@ -432,7 +432,7 @@ type RefreshTask = std::pin::Pin<Box<dyn Future<Output = ()>>>;
 /// 控件与滚动行为。默认沿用系统触摸延迟，不启用下拉刷新。
 #[derive(Default)]
 pub struct NativeListOptions {
-    navigation_inset: bool,
+    navigation_page: bool,
     feedback: RowFeedback,
     native_controls: Option<Reactive<bool>>,
     separator_left: Option<Reactive<Points>>,
@@ -453,8 +453,8 @@ fn NavigationInset(cx: Scope<NoEvent>) -> impl IntoElement {
 
 impl NativeListOptions {
     #[cfg(feature = "gallery")]
-    pub(crate) fn navigation_inset(mut self) -> Self {
-        self.navigation_inset = nsh_core::element::os() == nsh_core::platform::Os::Android;
+    pub(crate) fn navigation_page(mut self) -> Self {
+        self.navigation_page = true;
         self
     }
 
@@ -518,7 +518,7 @@ pub fn native_list_with_options(
     #[cfg(not(target_os = "ios"))]
     let _ = basic;
     let NativeListOptions {
-        navigation_inset: inset,
+        navigation_page,
         feedback,
         native_controls,
         separator_left,
@@ -568,17 +568,22 @@ pub fn native_list_with_options(
         return ios::table(model, send, delays, refreshing, on_refresh, feedback);
     }
     let make_list = move || {
-        let mut list = ui::page_scroll(scroll()).flex_1().when(inset, |v| {
-            let top = signal(px(56.));
-            ui::follow_sheet_header(v)
-                .scrollbar_inset(move || EdgeInsets {
+        let inset = navigation_page && nsh_core::element::os() == nsh_core::platform::Os::Android;
+        let mut list = ui::page_scroll(scroll())
+            .flex_1()
+            .when(navigation_page, ui::follow_sheet_header)
+            .when(inset, |v| {
+                let top = signal(px(56.));
+                v.scrollbar_inset(move || EdgeInsets {
                     top: top.get(),
                     ..Default::default()
                 })
-                .child(navigation_inset().on_layout(move |frame: &Bounds<Points>| {
-                    top.set(frame.size.height);
-                }))
-        });
+                .child(navigation_inset().on_layout(
+                    move |frame: &Bounds<Points>| {
+                        top.set(frame.size.height);
+                    },
+                ))
+            });
         if let Some(delays) = &delays {
             list = list.delays_content_touches(delays.clone());
         }

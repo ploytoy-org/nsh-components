@@ -191,3 +191,82 @@ fn android_gallery_sheet_stretch_matches_page_in_both_themes() {
         }
     }
 }
+
+#[test]
+fn desktop_sheet_grabber_tracks_the_visible_page_header() {
+    use nsh_core::{MountItem, platform::ColorScheme};
+    use std::{
+        collections::HashMap,
+        sync::{Arc, Mutex},
+        time::Duration,
+    };
+
+    for os in [Os::MacOs, Os::Windows, Os::Linux] {
+        let mut cfg = EngineConfig::new(nsh_testing::windowed_root::<Browser>());
+        cfg.viewport = nsh_core::Size::new(px(400.), px(580.));
+        cfg.environment.os = os;
+        cfg.environment.idiom = Idiom::Desktop;
+        cfg.environment.color_scheme = ColorScheme::Light;
+        cfg.clock = nsh_engine::Clock::manual(std::time::SystemTime::now());
+        let mut app = Headless::start(cfg).unwrap();
+        let fills = Arc::new(Mutex::new(HashMap::new()));
+        let observed = fills.clone();
+        app.observe(move |_, batch| {
+            for item in &batch.items {
+                if let MountItem::ViewStyle { id, style } = item {
+                    observed
+                        .lock()
+                        .unwrap()
+                        .insert(*id, style.background_color.0);
+                }
+            }
+        });
+        app.first_render().unwrap();
+        app.press("text:分区嵌套 NativeSheet").unwrap();
+        app.press("text:组件示例").unwrap();
+        let check = |app: &mut Headless, expected: u32| {
+            app.run_for(Duration::from_millis(450)).unwrap();
+            let nodes = app.screen().layout_nodes();
+            let fills = fills.lock().unwrap();
+            // 抓手底色和紧邻其下的标题栏都应占据整个面板宽度。
+            let grabber = nodes
+                .iter()
+                .find(|n| {
+                    !n.hidden
+                        && n.bounds.size == nsh_core::Size::new(px(400.), px(24.))
+                        && fills.get(&n.id).is_some_and(|c| *c != 0)
+                })
+                .unwrap();
+            let header_y = grabber.bounds.origin.y + grabber.bounds.size.height;
+            let header = nodes
+                .iter()
+                .find(|n| {
+                    !n.hidden
+                        && n.bounds.origin.y == header_y
+                        && n.bounds.size.width == px(400.)
+                        && n.bounds.size.height < px(60.)
+                        && fills.get(&n.id).is_some_and(|c| *c != 0)
+                })
+                .unwrap();
+            assert_eq!(
+                (fills[&grabber.id], fills[&header.id]),
+                (expected, expected),
+                "{os:?}"
+            );
+        };
+        check(&mut app, 0xf2f2f7ff);
+        app.scroll("text:ContextMenu", px(130.)).unwrap();
+        check(&mut app, 0xffffffff);
+        app.press("text:Dropdown").unwrap();
+        check(&mut app, 0xf2f2f7ff);
+        app.scroll("text:Dropdown 示例", px(100.)).unwrap();
+        check(&mut app, 0xffffffff);
+        app.press("text:返回").unwrap();
+        check(&mut app, 0xffffffff);
+        app.scroll("text:Dropdown", px(-150.)).unwrap();
+        check(&mut app, 0xf2f2f7ff);
+        app.set_environment("深色模式", |e| e.color_scheme = ColorScheme::Dark)
+            .unwrap();
+        check(&mut app, 0x000000ff);
+    }
+}

@@ -276,6 +276,29 @@ fn build_catalog_model() -> ListModel {
     model
 }
 
+fn sheet_header_bg(scrolled: bool) -> Hsla {
+    if scrolled {
+        color(theme().background)
+    } else {
+        page_bg()
+    }
+}
+
+// 仅分组画布上的面板导航跟随滚动。独立窗口和自带背景的 Stack Sheet 保留固定标题栏。
+fn gallery_nav_header(
+    title: impl Into<SharedString>,
+    on_back: Option<impl Fn() + 'static>,
+    trailing: Option<AnyElement>,
+) -> View {
+    let bar = desktop_nav_header(title, on_back, trailing);
+    if nsh_core::element::os().is_desktop()
+        && let Some(ui::SheetHeaderScroll(scrolled)) = use_context()
+    {
+        return ui::sheet_header_transition(bar.bg(move || sheet_header_bg(scrolled.get())));
+    }
+    bar
+}
+
 pub(super) fn desktop_nav_header(
     title: impl Into<SharedString>,
     on_back: Option<impl Fn() + 'static>,
@@ -321,7 +344,7 @@ fn navigation_list(
     ui::native_list_with_options(
         model,
         false,
-        ui::NativeListOptions::default().navigation_inset(),
+        ui::NativeListOptions::default().navigation_page(),
         on,
     )
 }
@@ -329,6 +352,7 @@ fn navigation_list(
 // 同一目录下的列表与详情必须同属一个导航栈，避免在 iOS 叠加两套系统导航栏。
 fn example_pages(
     active: Signal<Option<String>>,
+    shared_scroll: Option<Signal<bool>>,
     close: impl Fn() + Copy + 'static,
 ) -> impl IntoElement {
     when(
@@ -341,13 +365,19 @@ fn example_pages(
             } else {
                 Header::Inline
             };
+            if let Some(scrolled) = shared_scroll {
+                provide_sheet_scroll(scrolled);
+            } else if use_context::<ui::SheetHeaderScroll>().is_some() {
+                // 无抓手的调试面板只需在当前页记录状态，离开时随页面释放。
+                provide_context(ui::SheetHeaderScroll(signal(header == Header::Fixed)));
+            }
             let screen = header
                 .page()
                 .key(key.clone())
                 .title(title)
                 .on_dismiss(close)
                 .child(ui::sheet_page_back().on_back(close))
-                .header(desktop_nav_header(title, Some(close), None));
+                .header(gallery_nav_header(title, Some(close), None));
             if key == "native-list" {
                 pages::native_list::screens(screen)
             } else {
@@ -355,6 +385,13 @@ fn example_pages(
             }
         },
     )
+}
+
+fn provide_sheet_scroll(scrolled: Signal<bool>) {
+    let os = nsh_core::element::os();
+    if os == Os::Android || os.is_desktop() {
+        provide_context(ui::SheetHeaderScroll(scrolled));
+    }
 }
 
 fn component_examples_stack(
@@ -381,7 +418,7 @@ fn component_examples_stack(
         .page()
         .key("sheet-component-examples")
         .title("组件示例")
-        .header(desktop_nav_header(
+        .header(gallery_nav_header(
             "组件示例",
             None::<fn()>,
             on_close_sheet.clone().map(|close| {
@@ -403,12 +440,11 @@ fn component_examples_stack(
     nsh_base::nav_stack()
         .flex_1()
         .child(list_page)
-        .child(when(true, move || {
-            if cfg!(target_os = "android") {
-                provide_context(ui::SheetHeaderScroll(detail_scrolled));
-            }
-            example_pages(opened_example, close_example)
-        }))
+        .child(example_pages(
+            opened_example,
+            Some(detail_scrolled),
+            close_example,
+        ))
         .into_element()
 }
 
@@ -417,6 +453,10 @@ fn debug_panel_stack(
     in_sheet: bool,
     on_close_panel: Option<std::rc::Rc<dyn Fn()>>,
 ) -> AnyElement {
+    let desktop_panel = in_sheet && nsh_core::element::os().is_desktop();
+    if desktop_panel {
+        provide_context(ui::SheetHeaderScroll(signal(false)));
+    }
     let home_title = format!("nsh-comp - {}", env!("CARGO_PKG_VERSION"));
     let open_sections_in_sheet = signal(false);
     let home_model = signal(build_debug_home_model(false, in_sheet));
@@ -486,7 +526,7 @@ fn debug_panel_stack(
         .page()
         .key(if in_sheet { "sheet-home" } else { "home" })
         .title(home_title.clone())
-        .header(desktop_nav_header(
+        .header(gallery_nav_header(
             home_title,
             None::<fn()>,
             if let Some(close) = on_close_panel.clone() {
@@ -555,6 +595,9 @@ fn debug_panel_stack(
                 .child(when(
                     move || active_section.get().is_some(),
                     move || {
+                        if desktop_panel {
+                            provide_context(ui::SheetHeaderScroll(signal(false)));
+                        }
                         let key = active_section.get_untracked().unwrap_or_default();
                         let title = section_title(&key);
                         let header = if key == "component-examples" {
@@ -568,11 +611,11 @@ fn debug_panel_stack(
                             .title(title)
                             .on_dismiss(close_section)
                             .child(ui::sheet_page_back().on_back(close_section))
-                            .header(desktop_nav_header(title, Some(close_section), None))
+                            .header(gallery_nav_header(title, Some(close_section), None))
                             .child(render_section(&key))
                     },
                 ))
-                .child(example_pages(active_example, close_example)),
+                .child(example_pages(active_example, None, close_example)),
         )
         // 保留 Sheet 外壳，内容在每次打开时按当次分区创建，退出动画期间沿用原页面。
         .child(
@@ -585,8 +628,12 @@ fn debug_panel_stack(
                     } else {
                         section_scrolled.get()
                     };
-                    // 滚到顶部时透出面板底色，滚动后与标题栏共用背景令牌。
-                    (cfg!(target_os = "android") && scrolled).then(|| color(theme().background))
+                    if nsh_core::element::os().is_desktop() {
+                        Some(sheet_header_bg(scrolled))
+                    } else {
+                        (nsh_core::element::os() == Os::Android && scrolled)
+                            .then(|| color(theme().background))
+                    }
                 })
                 .open(move || sheet_section.get().is_some())
                 .default_detent(SheetDetent::Fraction(Percentage(0.85)))
@@ -612,9 +659,7 @@ fn debug_panel_stack(
                     let title = section_title(&key);
                     let dismiss = move || sheet_section.set(None);
                     let close_rc: std::rc::Rc<dyn Fn()> = std::rc::Rc::new(dismiss);
-                    if cfg!(target_os = "android") {
-                        provide_context(ui::SheetHeaderScroll(section_scrolled));
-                    }
+                    provide_sheet_scroll(section_scrolled);
                     if key == "component-examples" {
                         component_examples_stack(detail_scrolled, sheet_example, Some(close_rc))
                     } else {
@@ -625,7 +670,7 @@ fn debug_panel_stack(
                                     .page()
                                     .key(format!("sheet-{key}"))
                                     .title(title)
-                                    .header(desktop_nav_header(
+                                    .header(gallery_nav_header(
                                         title,
                                         None::<fn()>,
                                         Some(
@@ -656,7 +701,9 @@ fn debug_panel_stack(
                     .grabber(false)
                     .detents(vec![SheetDetent::Fraction(Percentage(0.85))])
                     .on_open_change(move |open: &bool| panel_sheet_open.set(*open))
-                    .child(debug_panel_stack(theme_state, true, Some(close_rc)))
+                    .child(when(true, move || {
+                        debug_panel_stack(theme_state, true, Some(close_rc.clone()))
+                    }))
             },
         ))
         .into_element()

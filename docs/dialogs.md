@@ -30,7 +30,7 @@ iOS 15–18 上，NativeSheet 和原生 Select 面板在所属窗口的页面后
 
 通用面板可通过 `.panel_background(|| Some(page_bg()))` 将抓手区域和页面设置为同一底色，`page_bg` 返回当前主题对应的 Hsla 值。省略时使用主题背景，iOS 原生 Sheet 保留系统材质。
 
-只需改变抓手区域时，使用 `.grabber_background(move || scrolled.get().then(|| color(theme().background)))`。省略或返回 `None` 时透出面板底色。Android 分区示例按当前页主滚动区的 `offset.y > 0` 切换颜色，目录和详情分别记录状态。抓手采用与标题栏相同的 150 毫秒过渡时长。iOS 原生 Sheet 忽略该属性。
+只需改变抓手区域时，使用 `.grabber_background(move || scrolled.get().then(|| color(theme().background)))`。省略或返回 `None` 时透出面板底色。Gallery 在 Android 和桌面的分区面板中按当前页主滚动区的 `offset.y > 0` 切换颜色。顶部时抓手和标题栏与页面同色，向下浏览时两者同步过渡到主题背景色，过渡时长为 150 毫秒。目录和详情分别记录状态，返回时恢复目录配色。iOS 原生 Sheet 忽略该属性。
 
 让 NativeSheet 保持挂载，将可见性绑定到 `.open(open)`，在 `.on_open_change(move |next: &bool| open.set(*next))` 中更新状态。关闭时直接卸载外层面板会跳过退出动画。面板内容按需挂载，适合在打开时读取本次详情或创建取色草稿。
 

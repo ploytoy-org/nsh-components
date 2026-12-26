@@ -1,8 +1,8 @@
 //! 组件目录单一数据源：完整覆盖 `nsh-ui` 全部 56 组件 + 本库 9 项专属组件（共 65 项）。
 //!
 //! 列表分为两组，每组内部严格按组件名称字母升序排列：
-//! 1. **原生扩展与自定义组件（14 项）**：当前仓库新增或提供移动端原生/定制扩展能力的组件。
-//! 2. **NSH 官方组件（51 项）**：使用 `nsh-ui` 的官方组件。
+//! 1. **原生扩展与自定义组件（15 项）**：当前仓库新增或提供平台原生/定制扩展能力的组件。
+//! 2. **NSH 官方组件（50 项）**：使用 `nsh-ui` 的官方组件。
 
 use super::*;
 
@@ -19,6 +19,11 @@ pub(super) const GROUPS: &[Group] = &[
         items: &[
             ("button", "Button", "capsule"),
             ("color-picker", "ColorPicker", "paintpalette"),
+            (
+                "context-menu",
+                "ContextMenu",
+                "contextualmenu.and.cursorarrow",
+            ),
             ("dropdown", "Dropdown", "filemenu.and.selection"),
             ("glass-effect", "GlassEffect", "sparkles"),
             ("link", "Link", "link"),
@@ -53,11 +58,6 @@ pub(super) const GROUPS: &[Group] = &[
             ("checkbox", "Checkbox", "checkmark.square"),
             ("combobox", "Combobox", "magnifyingglass.circle"),
             ("command", "Command", "command"),
-            (
-                "context-menu",
-                "ContextMenu",
-                "contextualmenu.and.cursorarrow",
-            ),
             ("data-table", "DataTable", "tablecells"),
             ("date-picker", "DatePicker", "calendar.badge.clock"),
             ("description-list", "DescriptionList", "list.dash"),
@@ -114,9 +114,10 @@ pub(super) const GROUPS: &[Group] = &[
 
 /// 扁平化目录清单（供测试与外部宿主枚举稳定 key，与 `GROUPS` 顺序保持一致）。
 pub const CATALOG: &[(&str, &str)] = &[
-    // 原生扩展与自定义组件 (14)
+    // 原生扩展与自定义组件 (15)
     ("button", "Button"),
     ("color-picker", "ColorPicker"),
+    ("context-menu", "ContextMenu"),
     ("dropdown", "Dropdown"),
     ("glass-effect", "GlassEffect"),
     ("link", "Link"),
@@ -129,7 +130,7 @@ pub const CATALOG: &[(&str, &str)] = &[
     ("switch", "Switch"),
     ("tabs", "Tabs"),
     ("toaster", "Toaster"),
-    // NSH 官方组件 (51)
+    // NSH 官方组件 (50)
     ("accordion", "Accordion"),
     ("alert", "Alert"),
     ("alert-dialog", "AlertDialog"),
@@ -142,7 +143,6 @@ pub const CATALOG: &[(&str, &str)] = &[
     ("checkbox", "Checkbox"),
     ("combobox", "Combobox"),
     ("command", "Command"),
-    ("context-menu", "ContextMenu"),
     ("data-table", "DataTable"),
     ("date-picker", "DatePicker"),
     ("description-list", "DescriptionList"),
@@ -189,9 +189,10 @@ pub(super) fn find_title(key: &str) -> Option<&'static str> {
 
 pub(super) fn render(key: &str) -> AnyElement {
     match key {
-        // 原生扩展与自定义组件 (14)
+        // 原生扩展与自定义组件 (15)
         "button" => pages::button::render().into_element(),
         "color-picker" => pages::color_picker::render().into_element(),
+        "context-menu" => pages::context_menu::render().into_element(),
         "dropdown" => pages::dropdown::render().into_element(),
         "glass-effect" => pages::glass_effect::render().into_element(),
         "link" => pages::link::render().into_element(),
@@ -204,7 +205,7 @@ pub(super) fn render(key: &str) -> AnyElement {
         "switch" => pages::switch::render().into_element(),
         "tabs" => pages::tabs::render().into_element(),
         "toaster" => pages::toaster::render().into_element(),
-        // NSH 官方组件 (51)
+        // NSH 官方组件 (50)
         "accordion" => pages::accordion::render().into_element(),
         "alert" => pages::alert::render().into_element(),
         "alert-dialog" => pages::alert_dialog::render().into_element(),
@@ -217,7 +218,6 @@ pub(super) fn render(key: &str) -> AnyElement {
         "checkbox" => pages::checkbox::render().into_element(),
         "combobox" => pages::combobox::render().into_element(),
         "command" => pages::command::render().into_element(),
-        "context-menu" => pages::context_menu::render().into_element(),
         "data-table" => pages::data_table::render().into_element(),
         "date-picker" => pages::date_picker::render().into_element(),
         "description-list" => pages::description_list::render().into_element(),
@@ -275,10 +275,12 @@ mod tests {
         assert_eq!(GROUPS.len(), 2);
         assert_eq!(GROUPS[0].id, "extended");
         assert_eq!(GROUPS[1].id, "official");
-        assert_eq!(GROUPS[0].items.len(), 14);
-        assert_eq!(GROUPS[1].items.len(), 51);
+        assert_eq!(GROUPS[0].items.len(), 15);
+        assert_eq!(GROUPS[1].items.len(), 50);
 
-        assert!(GROUPS[0].items.iter().any(|item| item.0 == "tabs"));
+        for key in ["context-menu", "tabs"] {
+            assert!(GROUPS[0].items.iter().any(|item| item.0 == key));
+        }
         assert!(GROUPS[1].items.iter().any(|item| item.0 == "nsh-tabs"));
 
         let mut flattened = Vec::new();

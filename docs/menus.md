@@ -65,6 +65,6 @@ Linux 以及显式设置 `.native(false)` 的桌面应用使用共享菜单。�
 
 - `gallery::page("dropdown")` 位于「原生扩展与自定义组件」，展示两种触发器、原生项目菜单、分组、单选与多选、40 项滚动菜单、弹出方向、勾选位置和禁用状态。
 - `gallery::page("dropdown-menu")` 保留官方组合式 `ui::dropdown_menu()` 示例，适合逐项构造菜单内容。
-- `context-menu` 对照系统优先和共享两种右键、长按菜单，`popover` 演示编辑宽度，`tooltip` 演示悬停提示。
+- 「原生扩展与自定义组件」中的 `context-menu` 对照系统优先和共享两种右键、长按菜单，`popover` 演示编辑宽度，`tooltip` 演示悬停提示。
 
 运行 `cargo test --locked --features gallery --test menus --test catalog` 检查目录、动作回传、同名禁用项、自定义触发器和连续勾选。系统菜单的布局、手势与软键盘需要另在对应平台验证。

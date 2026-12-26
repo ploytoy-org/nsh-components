@@ -1,5 +1,12 @@
 # 进度与验收
 
+## 2026-12-27 桌面 Select 对齐与 Gallery 面板配色
+
+- ContextMenu 移至「原生扩展与自定义组件」，保留原生优先和共享两组示例。扩展组 15 项，官方组 50 项。
+- 桌面独立 Select 默认水平居中，保留显式对齐、Basic 的 `.cover(...)` 和 NativeList 尾端锚点。Gallery 分区面板的抓手与标题栏跟随当前页滚动，同步在页面底色和主题背景间过渡。
+- macOS 实际窗口验证了通栏原生菜单居中、主题切换面板、目录和详情滚动、回顶与返回。无界面测试覆盖 macOS、Windows、Linux 的面板配色和外观切换。Windows 和 Linux 未做原生构建或实机验证。
+- 默认配置 57 项、Gallery 131 项测试通过。示例配置、格式、full、示例包、工作区严格 Clippy 和发布清单检查通过。
+
 ## 2026-12-27 桌面右键菜单、iOS Select 与横屏面板
 
 - 新增 `ui::native_context_menu()`，使用 DropdownItem 数据。macOS 和 Windows 走桌面系统菜单，Linux 使用共享菜单，手机长按打开共享面板。原有 `ui::context_menu()` 保留。Basic NativeList 行右键跟随原生控件偏好。
