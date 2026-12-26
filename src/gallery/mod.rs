@@ -590,10 +590,18 @@ fn debug_panel_stack(
                 })
                 .open(move || sheet_section.get().is_some())
                 .default_detent(SheetDetent::Fraction(Percentage(0.85)))
-                .detents(vec![
-                    SheetDetent::Medium,
-                    SheetDetent::Fraction(Percentage(0.85)),
-                ])
+                .detents(move || {
+                    let tall = SheetDetent::Fraction(Percentage(0.85));
+                    // iOS 多档 Sheet 在目录列表顶部下拉时可能只触发列表回弹。
+                    // 与调试首页入口一致，让系统直接接管下拉关闭。
+                    if cfg!(target_os = "ios")
+                        && sheet_section.with(|key| key.as_deref() == Some("component-examples"))
+                    {
+                        vec![tall]
+                    } else {
+                        vec![SheetDetent::Medium, tall]
+                    }
+                })
                 .on_open_change(move |open: &bool| {
                     if !*open {
                         sheet_section.set(None);

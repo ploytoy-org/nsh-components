@@ -85,14 +85,33 @@ fn appkit_controls_and_menu_events() {
     let props = |app: &nsh_testing::Headless, node| {
         app.screen().native_component(node).unwrap().unwrap().props
     };
+    // 同一个原生按钮应接收派生的默认值、运行时更新和显式覆盖。
+    let button = find("nsh-components/button");
+    let mut tokens = nsh_components::theme::default_tokens();
+    for (key, value, expected) in [
+        ("radius", 22., 20.),
+        ("radius", 14., 12.),
+        ("button-radius", 0., 0.),
+    ] {
+        tokens.set_number(key, value);
+        app.engine().control().set_tokens(Some(tokens.clone()));
+        app.wait_until(
+            "原生按钮圆角更新",
+            std::time::Duration::from_secs(2),
+            |screen| {
+                screen.native_component(button).unwrap().unwrap().props["radius"].as_f64()
+                    == Some(expected)
+            },
+        )
+        .unwrap();
+    }
     let switch = find("nsh-components/switch");
     app.native_event(switch, "change", json!(true)).unwrap();
     assert_eq!(props(&app, switch)["value"], json!([false, 1]));
     let slider = find("nsh-components/slider");
     app.native_event(slider, "change", json!(42.1)).unwrap();
     assert_eq!(props(&app, slider)["value"][0], json!(40.));
-    app.native_event(find("nsh-components/button"), "press", json!(null))
-        .unwrap();
+    app.native_event(button, "press", json!(null)).unwrap();
     for (_, node) in nodes
         .iter()
         .filter(|(name, _)| name.as_ref() == "nsh-components/select")

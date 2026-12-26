@@ -54,6 +54,7 @@ struct Control {
     label: String,
     symbol: String,
     style: u64,
+    radius: f64,
     disabled: bool,
     color: Option<Retained<UIColor>>,
     foreground: Option<Retained<UIColor>>,
@@ -112,6 +113,7 @@ impl Control {
             label: String::new(),
             symbol: String::new(),
             style: 0,
+            radius: 8.,
             disabled: false,
             color: None,
             foreground: None,
@@ -167,6 +169,27 @@ impl Control {
         if uses_accent_bg {
             config.setBaseBackgroundColor(self.color.as_deref());
         }
+        // UIKit 的 Dynamic cornerStyle 会按 Dynamic Type 覆盖 background.cornerRadius，
+        // 因此实心按钮必须使用 Fixed 才能在真机上稳定采用主题圆角。
+        // iOS 26+ 的 ProminentGlass 与 Glass 继续使用系统提供的玻璃形状。
+        let follows_theme_radius = style == 3 || (style == 2 && !objc2::available!(ios = 26.0));
+        if follows_theme_radius {
+            let background = config.background();
+            background.setCornerRadius(self.radius);
+            config.setBackground(&background);
+            config.setCornerStyle(UIButtonConfigurationCornerStyle::Fixed);
+        }
+        // UIButtonConfiguration 的圆角在部分 iOS 版本/设备上没有裁切到最终绘制层。
+        // 对实心按钮再设置 UIView backing layer，确保主题圆角实际可见。
+        // 切回文字或系统玻璃样式时清除裁切，避免影响系统材质和阴影。
+        let layer = button.layer();
+        if follows_theme_radius {
+            layer.setCornerRadius(self.radius);
+            layer.setMasksToBounds(true);
+        } else {
+            layer.setCornerRadius(0.);
+            layer.setMasksToBounds(false);
+        }
         if let Some(fg) = icon_color {
             config.setBaseForegroundColor(Some(fg));
         }
@@ -217,6 +240,10 @@ impl NativeComponent for Control {
             "style" => {
                 self.style = v.as_u64().unwrap_or_default();
                 self.configure()
+            }
+            "radius" => {
+                self.radius = v.as_f64().unwrap_or(8.).max(0.);
+                self.configure();
             }
             "symbol" => {
                 self.symbol = v.as_str().unwrap_or_default().into();

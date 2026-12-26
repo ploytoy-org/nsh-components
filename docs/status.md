@@ -1,5 +1,16 @@
 # 进度与验收
 
+## 2026-12-26 iOS 分区嵌套 NativeSheet 下拉关闭
+
+- iOS Gallery 开启「分区嵌套 NativeSheet」后，「组件示例」目录所在面板使用和调试首页入口相同的单档高度，保留抓手，取消中间停靠档。iOS 16 起为 85%，iOS 15 由 NSH 映射到系统大档。其他分区、其他平台与多档示例不变。
+- iPhone 17 Pro 模拟器（iOS 26.4.1）对比两个入口。原多档目录在顶部下拉时可复现列表单独回弹，改成单档后相同手势带动面板。已验证短拉取消、列表滚动及回顶、快速下拉关闭与重新进入。未在真机复测下拉手势。
+
+## 2026-12-26 原生按钮圆角跟随主题
+
+- iOS 实心按钮与 macOS 实心、玻璃按钮按共享按钮的规则解析主题圆角，未显式设置 `button-radius` 时也能跟随基础圆角。macOS 实心按钮使用可填满控件高度的 FlexiblePush。iOS 26+ 的 Glass / ProminentGlass 按钮继续使用系统形状。
+- 在 macOS 27.2.1 的 Gallery Button 页截图并检查原生层，默认主题的 Filled、Glass 和「收藏」均为 20 pt。另用 AppKit 控件窗口对比 8、20、0 pt，自动化测试验证同一按钮的主题属性依次为 20、12、0 pt。
+- 在 iOS 18.1、26.4.1 模拟器和 iOS 27.2.1 真机上检查 Gallery Button 页截图，确认实心按钮圆角与玻璃样式的系统版本差异。iOS 18.1 和真机使用临时测试入口调用列表选择回调进入页面。默认测试 55 项、Gallery 测试 126 项、格式检查和严格 Clippy 通过。
+
 ## 2026-12-26 macOS 原生控件与桌面弹层
 
 - macOS 增加 AppKit 按钮、开关、滑块及 Dropdown 和 Select 共用的 NSMenu。Basic 列表可切换原生控件，GlassEffect 在 macOS 26 起使用 NSGlassEffectView。独立 Dropdown 各平台默认居中，桌面 Basic Select 可通过 `.cover(false)` 避开触发器。

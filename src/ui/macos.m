@@ -102,13 +102,22 @@ static NSImage *swatch(NSNumber *rgb) {
         BOOL filled = style == 2 || style == 3;
         button.image = symbol(_props[@"symbol"]);
         button.imagePosition = button.image ? NSImageLeading : NSNoImage;
-        button.bezelStyle = NSBezelStyleRounded;
+        // Push 只在控件中央绘制固定高度的背景，外层圆角裁不到它。
+        button.bezelStyle = filled ? NSBezelStyleFlexiblePush : NSBezelStyleRounded;
 #if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
         if (@available(macOS 26, *)) {
             if (style == 1 || style == 2) button.bezelStyle = NSBezelStyleGlass;
             button.tintProminence = filled ? NSTintProminencePrimary : NSTintProminenceAutomatic;
         }
 #endif
+        if (style != 0) {
+            button.wantsLayer = YES;
+            button.layer.cornerRadius = MAX(0, [_props[@"radius"] doubleValue]);
+            button.layer.masksToBounds = YES;
+        } else if (button.layer) {
+            button.layer.cornerRadius = 0;
+            button.layer.masksToBounds = NO;
+        }
         button.bezelColor = filled ? rgba([_props[@"color"] unsignedIntValue]) : nil;
         button.contentTintColor = rgba([_props[filled ? @"foreground" : @"color"] unsignedIntValue]);
     }

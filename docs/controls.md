@@ -8,7 +8,9 @@
 | system_slider、system_slider_with_haptics | UISlider | SeekBar | NSSlider | 共享滑块 |
 | system_button、system_button_with_size | UIButton | android.widget.Button | NSButton | 共享按钮 |
 
-macOS 通过 NSH 注册 AppKit 控件。标准按钮与开关保留系统外观，开关使用系统强调色，滑块轨道跟随应用主色。macOS 26 起使用支持玻璃样式的 SDK 构建时可用 `Glass` 和 `ProminentGlass`，旧系统分别回退到普通和实心按钮。未注册扩展的宿主可使用共享控件。
+macOS 通过 NSH 注册 AppKit 控件。实心和玻璃原生按钮均跟随主题的 `button-radius`，标准文字按钮保留系统外观。开关使用系统强调色，滑块轨道跟随应用主色。macOS 26 起使用支持玻璃样式的 SDK 构建时可用 `Glass` 和 `ProminentGlass`，旧系统分别回退到普通和实心按钮。未注册扩展的宿主可使用共享控件。
+
+iOS 和 macOS 上跟随主题的原生按钮与共享按钮使用同一套圆角计算。可以用 `button-radius` 单独指定按钮圆角，未指定时沿用 `radius-md`。例如 Gallery 默认基础圆角 `radius` 为 22 pt，按钮取 20 pt。运行时切换主题会更新已显示的按钮。
 
 Android 的 `system_switch` 默认使用 `AndroidSwitchStyle::Capsule`，白色滑块配胶囊轨道。`ui::system_switch_with_style("同步", move || enabled.get(), false, ui::AndroidSwitchStyle::Compact, move |next| enabled.set(next))` 使用较窄的轨道，开启时主色覆盖整个轨道。两种外观都由 android.widget.Switch 处理滑动和状态切换。拖动、回弹和程序切换时，轨道颜色按系统滑块的实际位置在灰色与主题主色间插值。iOS 与桌面忽略此参数。
 
@@ -66,7 +68,7 @@ Android 两种外观的系统开关默认使用系统选择触感，遵循设备
 
 系统开关与滑块接收读取当前值的闭包及变更回调。即使宿主拒绝新值，事件序号也会触发原生属性回写。Android 只处理用户发出的进度事件，布尔值回写期间屏蔽同步监听通知。iOS 在卸载时移除 UIAction，Android 释放 NSH Proxy。
 
-系统滑块为 0 到 100 的横向单值控件，步长为 0 表示连续，Android 精度为 0.01。区间、竖向或需要结束回调时使用共享滑块。系统按钮在 iOS 默认（`Standard`）使用无背景纯文字 `plainButtonConfiguration`，另提供实心 `Filled`；`Glass` 与 `ProminentGlass` 在 iOS 26 及以上生效，iOS 26 以下 `Glass` 默认回退为纯文字、`ProminentGlass` 回退为 `Filled`。可选 SF Symbol 在 UIKit 和 AppKit 上显示。原生控件的标签、禁用参数和按钮配置在创建时传入。
+系统滑块为 0 到 100 的横向单值控件，步长为 0 表示连续，Android 精度为 0.01。区间、竖向或需要结束回调时使用共享滑块。系统按钮在 iOS 默认（`Standard`）使用无背景纯文字 `plainButtonConfiguration`，另提供实心 `Filled`。实心按钮以及 iOS 26 以下回退为实心的 `ProminentGlass` 使用主题 `button-radius`，iOS 26 及以上的 `Glass` 与 `ProminentGlass` 保留系统形状。iOS 26 以下 `Glass` 默认回退为纯文字按钮。可选 SF Symbol 在 UIKit 和 AppKit 上显示。原生控件的标签、禁用参数和按钮配置在创建时传入。
 
 移动端 `system_slider` 默认开启 `SliderHaptics::Auto`。连续滑块的触感档距为 1，步进滑块使用步长且档距至少为 1。只有用户操作使数值跨档时才触发，一次变化跨过多档也只触发一次。外部设值不会触发。iOS 使用 Selection，Android 14 起使用 SEGMENT_FREQUENT_TICK，旧版使用 CLOCK_TICK。实际震感受设备和系统设置影响。
 

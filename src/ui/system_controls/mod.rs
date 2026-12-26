@@ -462,6 +462,7 @@ pub fn system_button_with_size(
 ) -> impl IntoElement {
     #[cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))]
     if available() {
+        let tokens = nsh_ui::theme::theme();
         return control("button", label, disabled)
             .w(px(size.0))
             .h(px(size.1))
@@ -470,6 +471,15 @@ pub fn system_button_with_size(
             .prop("foreground", || {
                 nsh_core::JsonValue::from(
                     nsh_core::Color::from(nsh_core::element::color(theme().primary_foreground)).0,
+                )
+            })
+            // 和共享按钮使用同一解析链，包含局部覆盖和 radius → radius-md 的派生值。
+            .prop("radius", move || {
+                nsh_core::JsonValue::from(
+                    tokens
+                        .length(nsh_ui::components::button::BUTTON_RADIUS)
+                        .0
+                        .max(0.),
                 )
             })
             .on_native_event(move |_: &nsh_core::element::NativeEvent| {

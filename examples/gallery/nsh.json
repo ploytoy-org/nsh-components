@@ -5,7 +5,7 @@
   "build": 1,
   "theme": "theme.json",
   "window": {
-    "defaultSize": { "width": 880, "height": 640 }
+    "defaultSize": { "width": 400, "height": 500 }
   },
   "rust": ".",
   "root": "App"
