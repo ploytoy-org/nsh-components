@@ -184,7 +184,7 @@ impl NativeSelect {
         self
     }
 
-    /// 下拉菜单的水平对齐方式。独立菜单默认居中，列表配件和 iOS 26 以前的原生文字触发器默认贴尾端。
+    /// 下拉菜单的水平对齐方式。独立菜单默认居中，列表配件默认贴尾端。
     pub fn dropdown_align(mut self, align: Align) -> Self {
         self.dropdown_align = Some(align);
         self
@@ -193,11 +193,6 @@ impl NativeSelect {
     fn menu_align(&self, trailing: bool) -> Align {
         self.dropdown_align
             .unwrap_or(if trailing { Align::End } else { Align::Center })
-    }
-
-    #[cfg(any(target_os = "ios", test))]
-    fn ios_menu_align(&self, in_list: bool, ios_26_or_later: bool) -> Align {
-        self.menu_align(in_list || (self.native_trigger && !ios_26_or_later))
     }
 
     /// 原生下拉菜单锚点从首端或尾端向内偏移的距离，居中时忽略。
@@ -541,9 +536,6 @@ impl NativeSelect {
             let on_tap = row.as_mut().and_then(|r| r.on_tap.take());
             let row_open = row.as_ref().map(|r| r.open);
             let label = row.as_ref().map(|r| r.label.clone());
-            #[cfg(target_os = "ios")]
-            let align = snapshot.ios_menu_align(row.is_some(), objc2::available!(ios = 26.0));
-            #[cfg(not(target_os = "ios"))]
             let align = snapshot.menu_align(row.is_some());
             let header = row.as_ref().is_some_and(|r| r.header);
             let items: Vec<_> = snapshot
@@ -912,19 +904,12 @@ mod tests {
     }
 
     #[test]
-    fn ios_26_centers_both_standalone_triggers_and_preserves_list_alignment() {
-        let select = native_select(vec![]);
-        assert_eq!(select.ios_menu_align(false, false), Align::Center);
-        assert_eq!(select.ios_menu_align(false, true), Align::Center);
-        assert_eq!(select.ios_menu_align(true, true), Align::End);
-
-        let native = select.native_trigger(true);
-        assert_eq!(native.ios_menu_align(false, false), Align::End);
-        assert_eq!(native.ios_menu_align(false, true), Align::Center);
-        assert_eq!(native.ios_menu_align(true, true), Align::End);
-        let explicit = native.dropdown_align(Align::Start);
-        assert_eq!(explicit.ios_menu_align(false, true), Align::Start);
-        assert_eq!(explicit.ios_menu_align(true, true), Align::Start);
+    fn native_trigger_centers_standalone_menu_and_respects_explicit_alignment() {
+        let native = native_select(vec![]).native_trigger(true);
+        assert_eq!(native.menu_align(false), Align::Center);
+        assert_eq!(native.menu_align(true), Align::End);
+        let explicit = native.dropdown_align(Align::End);
+        assert_eq!(explicit.menu_align(false), Align::End);
     }
 
     #[test]

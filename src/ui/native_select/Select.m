@@ -242,6 +242,11 @@ UINavigationController *NSHShowSelectPanel(UIViewController *vc, NSDictionary *s
     if (@available(iOS 26.0, *)) {
         return CGPointMake(x, CGRectGetMidY(self.bounds));
     }
+    // 旧版 UIKit 的原生文字按钮以标题作为预览基准，箭头会让标题偏离按钮中心。
+    if ([align isEqual:@"center"] && [self.selectionState[@"system"] boolValue] &&
+        ![self.selectionState[@"plain"] boolValue] && !CGRectIsEmpty(self.titleLabel.bounds)) {
+        x = CGRectGetMidX([self.titleLabel convertRect:self.titleLabel.bounds toView:self]);
+    }
     // 旧系统上 NSH 绘制的触发器仍可见，菜单贴着空间更充足的一侧。
     if ((self.selectionState[@"actions"] || !self.configuration) && self.window) {
         CGRect trigger = [self convertRect:self.bounds toView:self.window];
