@@ -16,8 +16,25 @@ pub use nsh_ui::theme::{
 
 use nsh_core::{
     color::{Hsla, rgb},
-    element::AdaptiveColor,
+    element::{AdaptiveColor, global, os, reduce_motion},
+    platform::Os,
 };
+
+#[derive(Clone, Copy, Default)]
+struct AnimationPreference(Option<bool>);
+
+/// 读取当前界面的动画偏好。Windows 默认开启，其他平台默认跟随系统。
+pub fn animations_enabled() -> bool {
+    global::<AnimationPreference>()
+        .get()
+        .0
+        .unwrap_or_else(|| os() == Os::Windows || !reduce_motion())
+}
+
+/// 仅记录当前界面的偏好，待 NSH 支持后接入实际动画控制。
+pub fn set_animations_enabled(enabled: bool) {
+    global::<AnimationPreference>().set(AnimationPreference(Some(enabled)));
+}
 
 /// 9 套预设强调色名称与 RGB 种子。
 pub const PRESETS: [(&str, u32); 9] = [

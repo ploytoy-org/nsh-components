@@ -26,6 +26,11 @@
 - iOS 18.1 模拟器验证普通触发器搭配原生 Select 菜单向上和向下展开的位置。横屏 NativeSheet 直接打开后从 40% 拖至 60%，旋转后保持档位，可下拉关闭。横屏嵌套 FormSheet 的系统中档原本会失效，改用半高档后已验证逐层下拉关闭。原生 Select 面板旋转后仍保持半高。iOS 15 的大档回退仅做逻辑测试，未做真机验证。
 - 默认测试 56 项、Gallery 测试 129 项通过。示例配置、格式、full、示例包、工作区严格 Clippy、发布清单和 iOS 模拟器 Debug 构建通过。
 
+## 2026-12-27 Windows 动画偏好
+
+- 保留 `theme::animations_enabled()` 和 `theme::set_animations_enabled(bool)`，Windows 默认开启。独立 Gallery 保存「主题切换 → 组件动画」的选择，嵌入式 Gallery 不写入存储。使用官方 NSH 后端，开关暂不影响实际动画。
+- Windows x64 上通过默认与 Gallery 测试、格式、示例配置、full 与示例包编译、严格 Clippy、NSH 构建和官方 Windows Debug runner 链接。Headless 覆盖偏好读写、主题切换和重启恢复。
+
 ## 2026-12-26 iOS 分区嵌套 NativeSheet 下拉关闭
 
 - iOS Gallery 开启「分区嵌套 NativeSheet」后，「组件示例」目录所在面板使用和调试首页入口相同的单档高度，保留抓手，取消中间停靠档。iOS 16 起为 85%，iOS 15 由 NSH 映射到系统大档。其他分区、其他平台与多档示例不变。

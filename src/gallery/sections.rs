@@ -1,13 +1,13 @@
 //! 对标 `rn-ui-kit` 的调试分区页面：`组件总览`、`关于` 与 `主题切换`。
 
-use super::{catalog, detail_scroll, is_fill_page, page_bg, pages};
+use super::{SharedThemeState, catalog, detail_scroll, is_fill_page, page_bg, pages};
 use crate::{
     theme::{self, theme},
     ui::{ListAction, ListModel, ListRow, ListSection},
 };
 use nsh_core::{
-    element::{idiom, os_version, platform_name, set_color_scheme},
-    platform::Appearance,
+    element::{idiom, os, os_version, platform_name, set_color_scheme},
+    platform::{Appearance, Os},
     prelude::*,
     storage::Storage,
 };
@@ -16,6 +16,7 @@ const STORAGE_KEY_ACCENT: &str = "nsh-comp.theme.accent";
 const STORAGE_KEY_CUSTOM_HEX: &str = "nsh-comp.theme.custom_hex";
 const STORAGE_KEY_RADIUS: &str = "nsh-comp.theme.radius";
 const STORAGE_KEY_APPEARANCE: &str = "nsh-comp.theme.appearance";
+const STORAGE_KEY_ANIMATIONS: &str = "nsh-comp.theme.animations";
 
 fn parse_appearance(mode: &str) -> Appearance {
     match mode {
@@ -58,6 +59,12 @@ fn save_theme(accent: &str, custom_hex: u32, radius: &str, appearance: &str) {
 
 /// 从 `nsh_core::storage::Storage` 读取上次保存的示例主题偏好并立即应用。
 pub(super) fn load_and_apply_saved_theme(base: &theme::Tokens) -> (String, u32, String, String) {
+    if os() == Os::Windows
+        && let Some(enabled) =
+            Storage::get_item(STORAGE_KEY_ANIMATIONS).and_then(|v| v.parse().ok())
+    {
+        theme::set_animations_enabled(enabled);
+    }
     let custom_hex = Storage::get_item(STORAGE_KEY_CUSTOM_HEX)
         .and_then(|s| u32::from_str_radix(s.trim().trim_start_matches('#'), 16).ok())
         .map(|v| v & 0xffffff)
@@ -92,79 +99,63 @@ pub(super) fn load_and_apply_saved_theme(base: &theme::Tokens) -> (String, u32, 
     (accent, custom_hex, radius, appearance)
 }
 
-/// 主题切换页面（对标 `rn-ui-kit` 的 Demo / 主题切换）：
-/// 支持 9 套预设强调色、自定义主题颜色（`ColorPicker` 行联动）、全局圆角与明暗模式实时切换。
-pub(super) fn theme_page(
-    accent_mode: Signal<String>,
-    custom_hex: Signal<u32>,
-    radius_mode: Signal<String>,
-    appearance_mode: Signal<String>,
-    base_tokens: Signal<std::sync::Arc<theme::Tokens>>,
-    persist: bool,
-) -> impl IntoElement {
-    let model = signal(build_theme_model(
-        &accent_mode.get_untracked(),
-        custom_hex.get_untracked(),
-        &radius_mode.get_untracked(),
-        &appearance_mode.get_untracked(),
-    ));
+/// 普通导航和嵌套 Sheet 共用同一份主题状态。
+pub(super) fn theme_page(state: SharedThemeState) -> impl IntoElement {
+    let SharedThemeState {
+        accent_mode,
+        custom_hex,
+        radius_mode,
+        appearance_mode,
+        base_tokens,
+        persist,
+    } = state;
+    let build = move || {
+        build_theme_model(
+            &accent_mode.get(),
+            custom_hex.get(),
+            &radius_mode.get(),
+            &appearance_mode.get(),
+            (os() == Os::Windows).then(theme::animations_enabled),
+        )
+    };
+    let model = signal(untracked(build));
+    effect(move || model.set(build()));
 
-    let on_action = move |id: &str, action: ListAction| match (id, action) {
-        ("accent-preset", ListAction::Choose(name)) => {
-            accent_mode.set(name.clone());
-            let hex = custom_hex.get_untracked();
-            let radius = radius_mode.get_untracked();
-            let scheme = appearance_mode.get_untracked();
-            let base = base_tokens.get_untracked();
-            apply_tokens(&base, &name, hex, &radius);
-            if persist {
-                save_theme(&name, hex, &radius, &scheme);
+    let on_action = move |id: &str, action: ListAction| {
+        match (id, action) {
+            ("accent-preset", ListAction::Choose(name)) => accent_mode.set(name),
+            ("custom-accent", ListAction::Color(hex)) => {
+                custom_hex.set(hex & 0xffffff);
+                accent_mode.set("自定义颜色".into());
             }
-            model.set(build_theme_model(&name, hex, &radius, &scheme));
-        }
-        ("custom-accent", ListAction::Color(hex)) => {
-            let rgb24 = hex & 0xffffff;
-            custom_hex.set(rgb24);
-            accent_mode.set("自定义颜色".into());
-            let radius = radius_mode.get_untracked();
-            let scheme = appearance_mode.get_untracked();
-            let base = base_tokens.get_untracked();
-            apply_tokens(&base, "自定义颜色", rgb24, &radius);
-            if persist {
-                save_theme("自定义颜色", rgb24, &radius, &scheme);
+            ("radius-preset", ListAction::Choose(radius)) => radius_mode.set(radius),
+            ("color-scheme", ListAction::Choose(mode)) => {
+                let parsed = parse_appearance(&mode);
+                appearance_mode.set(mode);
+                if persist {
+                    theme::set_appearance(parsed);
+                } else {
+                    set_color_scheme(parsed);
+                }
             }
-            model.set(build_theme_model("自定义颜色", rgb24, &radius, &scheme));
-        }
-        ("radius-preset", ListAction::Choose(radius)) => {
-            radius_mode.set(radius.clone());
-            let accent = accent_mode.get_untracked();
-            let hex = custom_hex.get_untracked();
-            let scheme = appearance_mode.get_untracked();
-            let base = base_tokens.get_untracked();
-            apply_tokens(&base, &accent, hex, &radius);
-            if persist {
-                save_theme(&accent, hex, &radius, &scheme);
+            ("animations", ListAction::Switch(enabled)) => {
+                theme::set_animations_enabled(enabled);
+                if persist {
+                    let _ = Storage::set_item(STORAGE_KEY_ANIMATIONS, enabled.to_string());
+                }
+                return;
             }
-            model.set(build_theme_model(&accent, hex, &radius, &scheme));
+            _ => return,
         }
-        ("color-scheme", ListAction::Choose(mode)) => {
-            appearance_mode.set(mode.clone());
-            let parsed = parse_appearance(&mode);
-            if persist {
-                theme::set_appearance(parsed);
-                let accent = accent_mode.get_untracked();
-                let hex = custom_hex.get_untracked();
-                let radius = radius_mode.get_untracked();
-                save_theme(&accent, hex, &radius, &mode);
-            } else {
-                set_color_scheme(parsed);
-            }
-            let accent = accent_mode.get_untracked();
-            let hex = custom_hex.get_untracked();
-            let radius = radius_mode.get_untracked();
-            model.set(build_theme_model(&accent, hex, &radius, &mode));
+        let accent = accent_mode.get_untracked();
+        let hex = custom_hex.get_untracked();
+        let radius = radius_mode.get_untracked();
+        if id != "color-scheme" {
+            apply_tokens(&base_tokens.get_untracked(), &accent, hex, &radius);
         }
-        _ => {}
+        if persist {
+            save_theme(&accent, hex, &radius, &appearance_mode.get_untracked());
+        }
     };
 
     view()
@@ -173,7 +164,13 @@ pub(super) fn theme_page(
         .child(super::navigation_list(model, on_action))
 }
 
-fn build_theme_model(accent: &str, custom_hex: u32, radius: &str, scheme: &str) -> ListModel {
+fn build_theme_model(
+    accent: &str,
+    custom_hex: u32,
+    radius: &str,
+    scheme: &str,
+    animations: Option<bool>,
+) -> ListModel {
     let mut presets: Vec<&str> = Vec::with_capacity(theme::PRESETS.len() + 1);
     presets.extend(theme::PRESETS.iter().map(|(name, _)| *name));
     presets.push("自定义颜色");
@@ -213,6 +210,13 @@ fn build_theme_model(accent: &str, custom_hex: u32, radius: &str, scheme: &str) 
                 .picker(&["浅色", "深色", "跟随系统"], scheme),
         );
 
+    if let Some(enabled) = animations {
+        theme_section = theme_section.row(
+            ListRow::new("animations", "组件动画")
+                .subtitle("仅保存偏好，暂不影响实际动画")
+                .switch(enabled),
+        );
+    }
     ListModel::default().section(theme_section)
 }
 

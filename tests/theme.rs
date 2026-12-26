@@ -1,6 +1,35 @@
 use nsh_components::theme::*;
 
 #[test]
+fn windows_animation_preference_does_not_override_motion() {
+    use nsh_components::{core::prelude::*, nsh_ui::foundation::motion::loops_paused};
+    use nsh_engine::EngineConfig;
+    use nsh_testing::Headless;
+
+    #[component]
+    fn Consumer() -> impl IntoElement {
+        let default_on = animations_enabled();
+        set_animations_enabled(false);
+        let off = !animations_enabled() && !loops_paused();
+        set_animations_enabled(true);
+        text(
+            if default_on && off && animations_enabled() && reduce_motion() {
+                "仅更新偏好"
+            } else {
+                "偏好或系统动画状态异常"
+            },
+        )
+    }
+
+    let mut cfg = EngineConfig::new(nsh_testing::windowed_root::<Consumer>());
+    cfg.environment.os = nsh_core::platform::Os::Windows;
+    cfg.environment.reduce_motion = true;
+    let mut app = Headless::start(cfg).unwrap();
+    app.first_render().unwrap();
+    assert!(app.screen().shows("仅更新偏好"));
+}
+
+#[test]
 fn default_tokens_sets_22pt_radius_and_preserves_host_colors() {
     assert_eq!(DEFAULT_RADIUS, 22.0);
     let defaults = default_tokens();
@@ -107,6 +136,7 @@ fn switching_theme_updates_nsh_ui_button_primary_color() {
     app.wait_for("text:主题切换").unwrap();
     app.press("text:主题切换").unwrap();
     app.wait_for("text:主题色").unwrap();
+    assert!(!app.screen().shows("组件动画"));
     app.press("text:宿主主题").unwrap();
     app.wait_for("text:sakura").unwrap();
     app.press("text:sakura").unwrap();
@@ -178,16 +208,40 @@ fn persisted_theme_survives_restart() {
     }
 
     let storage: Arc<dyn StorageBackend> = Arc::new(MemStorage::default());
-    let start_app = |storage: Arc<dyn StorageBackend>| {
+    let start_on = |storage: Arc<dyn StorageBackend>, os: Os| {
         let mut cfg = EngineConfig::new(nsh_testing::windowed_root::<PersistedDemo>());
         cfg.viewport = nsh_core::Size::new(px(420.), px(2400.));
-        cfg.environment.os = Os::MacOs;
+        cfg.environment.os = os;
+        cfg.environment.reduce_motion = os == Os::Windows;
         cfg.environment.idiom = Idiom::Desktop;
         cfg.storage = Some(storage);
         let mut app = Headless::start(cfg).unwrap();
         app.first_render().unwrap();
         app
     };
+    let start_app = |storage| start_on(storage, Os::MacOs);
+
+    // Windows 关闭系统动画时仍默认开启。切换主色、重启都应保留手动选择。
+    let windows = Arc::new(MemStorage::default());
+    let animation = "role:switch[组件动画]";
+    let checked = |app: &Headless| app.screen().accessibility_state(animation).unwrap().checked;
+    {
+        let mut app = start_on(windows.clone(), Os::Windows);
+        app.press("text:主题切换").unwrap();
+        assert_eq!(checked(&app), Some(nsh_core::Checked::True));
+        app.press(animation).unwrap();
+        app.press("text:ocean").unwrap();
+        app.press("text:sakura").unwrap();
+        assert_eq!(checked(&app), Some(nsh_core::Checked::False));
+    }
+    {
+        let mut app = start_on(windows.clone(), Os::Windows);
+        app.press("text:主题切换").unwrap();
+        assert_eq!(checked(&app), Some(nsh_core::Checked::False));
+        app.press(animation).unwrap();
+        assert_eq!(checked(&app), Some(nsh_core::Checked::True));
+    }
+    assert_eq!(windows.load().unwrap()["nsh-comp.theme.animations"], "true");
 
     // 旧版无色主色和未知值回退 ocean，显式保存的选择保持原样。
     for (saved, expected) in [

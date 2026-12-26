@@ -94,6 +94,10 @@ pub fn App() -> impl IntoElement {
 }
 ```
 
+### Windows 组件动画
+
+在 NSH 组件中用 `theme::animations_enabled()` 读取动画偏好，用 `theme::set_animations_enabled(bool)` 设置偏好。Windows 默认开启，独立 Gallery 会保存「主题切换 → 组件动画」的选择。目前这两个接口仅记录偏好，实际动画仍由 NSH 和系统控制。
+
 ### 点击触感与弹窗动效
 
 移动端 `ui::checkbox()`、`ui::radio_group()`、`ui::toggle()`、`ui::toggle_group()` 和 `ui::tabs()` 默认在用户改变选择时反馈一次。对应的 `checkbox_with_haptics(false)`、`radio_group_with_haptics(false)`、`toggle_with_haptics(false)`、`toggle_group_with_haptics(false)` 和 `tabs_with_haptics(false)` 可关闭触感。普通按钮默认无震动，使用 `ui::button_with_haptics(true).child("确认")` 开启。以上入口保留原 Builder 和业务回调。

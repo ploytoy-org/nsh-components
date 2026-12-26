@@ -9,7 +9,7 @@ nsh-components/
 ├── build.rs                   按目标平台静态编译 UIKit 或 AppKit 的 Objective-C 源文件
 ├── src/
 │   ├── lib.rs                 公开入口、上游重导出（core/base/nsh_ui）、NSH 模块注册
-│   ├── theme/                 NSH 主题、OKLab 派生令牌、默认圆角与移动端启动外观同步（mod.rs / launch.rs / launch.m）
+│   ├── theme/                 NSH 主题、OKLab 派生令牌、默认圆角、界面动画偏好与移动端启动外观同步
 │   ├── ui/                    按组件组织的公开入口（经 `mod.rs` 扁平重导出为 `ui::*`）
 │   │   ├── mod.rs             重导出全部 nsh-ui 组件 + 导出本库原生/扩展组件与跨平台 `app_window`
 │   │   ├── color_picker.rs    ColorPicker（遵循 nsh-ui 令牌，可嵌入 NativeList）

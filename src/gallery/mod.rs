@@ -571,15 +571,7 @@ fn debug_panel_stack(
                 .into_element(),
             "components" => sections::overview_page().into_element(),
             "about" => sections::about_page().into_element(),
-            "theme" => sections::theme_page(
-                theme_state.accent_mode,
-                theme_state.custom_hex,
-                theme_state.radius_mode,
-                theme_state.appearance_mode,
-                theme_state.base_tokens,
-                theme_state.persist,
-            )
-            .into_element(),
+            "theme" => sections::theme_page(theme_state).into_element(),
             _ => page(key),
         }
     };
