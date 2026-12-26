@@ -1,4 +1,4 @@
-//! 移动端系统原生控件封装（Switch、Slider、Button / iOS 26 液态玻璃按钮）。
+//! iOS、Android、macOS 系统原生控件封装（Switch、Slider、Button）。
 //! 通用跨平台按钮、开关、滑块请直接使用 `ui::button`、`ui::switch`、`ui::slider`（来自 `nsh-ui`）。
 
 use crate::{haptics, theme::theme};
@@ -12,6 +12,14 @@ pub(crate) use ios::register_ios;
 mod android;
 #[cfg(target_os = "android")]
 pub(crate) use android::register_android;
+
+// macOS 以未注册 AppKit 扩展的方式嵌入时，仍可使用共享控件。
+pub(crate) fn available() -> bool {
+    #[cfg(target_os = "macos")]
+    return super::macos::registered();
+    #[cfg(not(target_os = "macos"))]
+    cfg!(any(target_os = "ios", target_os = "android"))
+}
 
 pub(crate) fn page_scroll(scroll: Scroll) -> Scroll {
     themed_scroll(scroll, false)
@@ -80,14 +88,9 @@ impl ScrollTouchExt for Scroll {
     }
 }
 
-/// 移动端系统按钮外观：
-/// - `Standard`（默认）：iOS 使用无背景纯文字 `plainButtonConfiguration`，按下变淡、松开渐显，
-///   Android 使用系统默认按钮，桌面端回退 `ButtonVariant::Ghost`。
-/// - `Glass`：iOS 26+ 使用 `glassButtonConfiguration`，iOS 26 以下回退为 `Standard` 并沿用其按压动画，
-///   桌面端回退 `ButtonVariant::Outline`。
-/// - `ProminentGlass`：iOS 26+ 使用 `prominentGlassButtonConfiguration`，iOS 26 以下回退为实心 `filledButtonConfiguration`，
-///   桌面端回退 `ButtonVariant::Default`。
-/// - `Filled`：实心主色填充（iOS `filledButtonConfiguration`，桌面端回退 `ButtonVariant::Default`）。
+/// 系统按钮外观。iOS 默认为纯文字，macOS 默认为 AppKit 标准按钮。
+/// iOS 和 macOS 26 起支持两种玻璃按钮。旧系统把 Glass 回退到 Standard，
+/// ProminentGlass 回退到 Filled。Android 使用主色按钮，其他平台使用共享按钮。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SystemButtonStyle {
     #[default]
@@ -97,7 +100,7 @@ pub enum SystemButtonStyle {
     Filled,
 }
 
-#[cfg(any(target_os = "ios", target_os = "android"))]
+#[cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))]
 fn control(kind: &str, label: &str, disabled: bool) -> nsh_core::element::NativeView {
     use nsh_core::JsonValue;
     native(&format!("nsh-components/{kind}"))
@@ -198,7 +201,7 @@ pub fn button_with_haptics(enabled: bool) -> nsh_ui::ButtonElement {
     }
 }
 
-/// 移动端原生开关（iOS `UISwitch` / Android `Switch`），桌面端回退为 `nsh-ui` 的 `switch()`。
+/// 原生开关（iOS `UISwitch` / Android `Switch` / macOS `NSSwitch`），其他平台回退为 `nsh-ui` 的 `switch()`。
 /// 由宿主保存受控布尔值，开关与标签共用同一变更回调。
 pub fn system_switch(
     label: &'static str,
@@ -235,18 +238,8 @@ pub fn system_switch_with_haptics(
     haptics: bool,
     change: impl Fn(bool) + Copy + 'static,
 ) -> impl IntoElement {
-    #[cfg(not(any(target_os = "ios", target_os = "android")))]
-    {
-        let _ = (style, haptics);
-        nsh_ui::switch()
-            .accessibility_label(label)
-            .checked(checked)
-            .disabled(disabled)
-            .on_change(move |b: &bool| change(*b))
-            .child(text(label))
-    }
-    #[cfg(any(target_os = "ios", target_os = "android"))]
-    {
+    #[cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))]
+    if available() {
         let with_feedback = move |next| {
             if haptics {
                 haptics::selection();
@@ -262,9 +255,9 @@ pub fn system_switch_with_haptics(
                 change(next);
             }
         };
-        #[cfg(target_os = "android")]
+        #[cfg(any(target_os = "android", target_os = "macos"))]
         let on_switch = with_feedback;
-        view()
+        return view()
             .flex_row()
             .items_center()
             .gap(px(if cfg!(target_os = "ios") { 12. } else { 8. }))
@@ -276,11 +269,20 @@ pub fn system_switch_with_haptics(
                     .on_press(move || with_feedback(!checked()))
                     .child(text(label)),
             )
+            .into_element();
     }
+    let _ = (style, haptics);
+    nsh_ui::switch()
+        .accessibility_label(label)
+        .checked(checked)
+        .disabled(disabled)
+        .on_change(move |b: &bool| change(*b))
+        .child(text(label))
+        .into_element()
 }
 
 /// 列表已有标题，单独挂载开关以保留系统手势和受控值回写。
-#[cfg(any(target_os = "ios", target_os = "android"))]
+#[cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))]
 pub(super) fn switch_control(
     label: &str,
     checked: impl Fn() -> bool + 'static,
@@ -304,7 +306,9 @@ pub(super) fn switch_control(
         "capsule",
         JsonValue::from(style == AndroidSwitchStyle::Capsule),
     );
-    #[cfg(target_os = "ios")]
+    #[cfg(target_os = "macos")]
+    let width = 40.;
+    #[cfg(any(target_os = "ios", target_os = "macos"))]
     let _ = style;
     control
         .w(px(width))
@@ -360,8 +364,8 @@ pub fn slider_with_haptics(feedback: SliderHaptics) -> nsh_ui::SliderElement {
         .on_change_end(move |_: &nsh_ui::SliderValue| reset.reset())
 }
 
-/// 移动端原生单值横向滑块（iOS `UISlider` / Android `SeekBar`，范围 0..=100，步长 0 表示连续）。
-/// 桌面端回退为 `nsh-ui` 的 `slider()`。
+/// 原生单值横向滑块（iOS `UISlider` / Android `SeekBar` / macOS `NSSlider`，范围 0..=100，步长 0 表示连续）。
+/// 其他平台回退为 `nsh-ui` 的 `slider()`。
 pub fn system_slider(
     label: &'static str,
     value: impl Fn() -> f64 + Copy + 'static,
@@ -381,18 +385,8 @@ pub fn system_slider_with_haptics(
     feedback: SliderHaptics,
     change: impl Fn(f64) + 'static,
 ) -> impl IntoElement {
-    #[cfg(not(any(target_os = "ios", target_os = "android")))]
-    {
-        let _ = feedback;
-        nsh_ui::slider()
-            .accessibility_label(label)
-            .value(move || Some(nsh_ui::SliderValue::Single(value())))
-            .disabled(disabled)
-            .step(step)
-            .on_change(move |v: &nsh_ui::SliderValue| change(v.end()))
-    }
-    #[cfg(any(target_os = "ios", target_os = "android"))]
-    {
+    #[cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))]
+    if available() {
         let revision = signal(0u32);
         let slider = control("slider", label, disabled);
         #[cfg(target_os = "ios")]
@@ -401,7 +395,7 @@ pub fn system_slider_with_haptics(
         let anchor = element_ref();
         #[cfg(target_os = "android")]
         let slider = slider.element_ref(&anchor);
-        slider
+        return slider
             .w_full()
             .h(px(44.))
             .prop("value", move || {
@@ -435,10 +429,19 @@ pub fn system_slider_with_haptics(
                     }
                 }
             })
+            .into_element();
     }
+    let _ = feedback;
+    nsh_ui::slider()
+        .accessibility_label(label)
+        .value(move || Some(nsh_ui::SliderValue::Single(value())))
+        .disabled(disabled)
+        .step(step)
+        .on_change(move |v: &nsh_ui::SliderValue| change(v.end()))
+        .into_element()
 }
 
-/// 移动端原生按钮（iOS `UIButton` / 液态玻璃按钮，Android `Button`），桌面端回退 `nsh-ui` 的 `button()`。
+/// 原生按钮（iOS `UIButton` / 液态玻璃按钮，Android `Button` / macOS `NSButton`），其他平台回退 `nsh-ui` 的 `button()`。
 pub fn system_button(
     label: &'static str,
     style: SystemButtonStyle,
@@ -448,7 +451,7 @@ pub fn system_button(
     system_button_with_size(label, style, disabled, (150., 48.), None, press)
 }
 
-/// 指定宽高与可选 SF Symbol（仅 iOS）的系统原生按钮。
+/// 指定宽高与可选 SF Symbol（iOS 和 macOS）的系统原生按钮。
 pub fn system_button_with_size(
     label: &'static str,
     style: SystemButtonStyle,
@@ -457,27 +460,9 @@ pub fn system_button_with_size(
     symbol: Option<&'static str>,
     press: impl Fn() + 'static,
 ) -> impl IntoElement {
-    #[cfg(not(any(target_os = "ios", target_os = "android")))]
-    {
-        let _ = symbol;
-        let variant = match style {
-            SystemButtonStyle::Standard => nsh_ui::ButtonVariant::Ghost,
-            SystemButtonStyle::Glass => nsh_ui::ButtonVariant::Outline,
-            SystemButtonStyle::Filled | SystemButtonStyle::ProminentGlass => {
-                nsh_ui::ButtonVariant::Default
-            }
-        };
-        nsh_ui::button()
-            .variant(variant)
-            .w(px(size.0))
-            .h(px(size.1))
-            .disabled(disabled)
-            .on_press(move |_: &_| press())
-            .child(label)
-    }
-    #[cfg(any(target_os = "ios", target_os = "android"))]
-    {
-        control("button", label, disabled)
+    #[cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))]
+    if available() {
+        return control("button", label, disabled)
             .w(px(size.0))
             .h(px(size.1))
             .prop("style", nsh_core::JsonValue::from(style as u32))
@@ -492,7 +477,24 @@ pub fn system_button_with_size(
                     press()
                 }
             })
+            .into_element();
     }
+    let _ = symbol;
+    let variant = match style {
+        SystemButtonStyle::Standard => nsh_ui::ButtonVariant::Ghost,
+        SystemButtonStyle::Glass => nsh_ui::ButtonVariant::Outline,
+        SystemButtonStyle::Filled | SystemButtonStyle::ProminentGlass => {
+            nsh_ui::ButtonVariant::Default
+        }
+    };
+    nsh_ui::button()
+        .variant(variant)
+        .w(px(size.0))
+        .h(px(size.1))
+        .disabled(disabled)
+        .on_press(move |_: &_| press())
+        .child(label)
+        .into_element()
 }
 
 #[cfg(test)]

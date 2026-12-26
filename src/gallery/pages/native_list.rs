@@ -280,7 +280,11 @@ pub(in crate::gallery) fn screens(root: nsh_core::element::NavPage) -> Vec<AnyEl
             if basic.get() {
                 layout.push(OptionItem::new("flush", "分割线右侧贴边").checked(flush_right.get()));
                 layout.push(OptionItem::new("square", "方形标记").checked(m.square_selection));
-                if cfg!(any(target_os = "ios", target_os = "android")) {
+                if cfg!(any(
+                    target_os = "ios",
+                    target_os = "android",
+                    target_os = "macos"
+                )) {
                     interaction.push(
                         OptionItem::new("native", "优先原生控件").checked(native_controls.get()),
                     );

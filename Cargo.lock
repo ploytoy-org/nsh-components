@@ -1549,6 +1549,7 @@ dependencies = [
  "nsh-engine",
  "nsh-platform-android",
  "nsh-platform-ios",
+ "nsh-platform-macos",
  "nsh-testing",
  "nsh-ui",
  "objc2",
@@ -1719,6 +1720,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "nsh-platform-macos"
+version = "0.11.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0a0336c791ce8c021382a6bebb69ff37c6d2aa427c8112e8faf0a3bcb1e80b03"
+dependencies = [
+ "block2",
+ "crossbeam-channel",
+ "dispatch2",
+ "libc",
+ "log",
+ "nsh-base",
+ "nsh-core",
+ "nsh-engine",
+ "nsh-platform-apple",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-core-text",
+ "objc2-foundation",
+ "objc2-image-io",
+ "objc2-io-kit",
+ "objc2-io-surface",
+ "objc2-quartz-core",
+ "rustc-hash 2.1.4",
+ "serde_json",
+ "unicode-bidi",
+]
+
+[[package]]
 name = "nsh-testing"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1853,6 +1884,16 @@ checksum = "32b0446e98cf4a784cc7a0177715ff317eeaa8463841c616cfc78aa4f953c4ea"
 dependencies = [
  "objc2-core-foundation",
  "objc2-core-graphics",
+]
+
+[[package]]
+name = "objc2-io-kit"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "33fafba39597d6dc1fb709123dfa8289d39406734be322956a69f0931c73bb15"
+dependencies = [
+ "libc",
+ "objc2-core-foundation",
 ]
 
 [[package]]

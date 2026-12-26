@@ -124,7 +124,7 @@ pub struct NativeSheetProps {
     pub edge_to_edge: Prop<bool>,
     /// 通用面板的背景色，覆盖抓手和安全区。iOS 原生 Sheet 沿用系统材质。
     pub panel_background: Prop<Option<Hsla>>,
-    /// Android 面板上拉回弹时底边延展的颜色。省略时跟随面板背景。
+    /// Android 和桌面面板上拉回弹时底边延展的颜色。省略时跟随面板背景。
     pub stretch_background: Prop<Option<Hsla>>,
     /// 通用面板顶部抓手区域的背景色。省略时透出面板底色，iOS 原生 Sheet 忽略此项。
     pub grabber_background: Prop<Option<Hsla>>,
@@ -362,7 +362,7 @@ pub fn NativeSheet(props: NativeSheetProps, cx: Scope<NativeSheetEvent>) -> impl
                         nsh_core::element::color(crate::theme::theme().background)
                     });
                     let s = s.bg(background);
-                    if os() == Os::Android && !detents.with(Vec::is_empty) {
+                    if (os() == Os::Android || os().is_desktop()) && !detents.with(Vec::is_empty) {
                         // nsh-base 0.11 在最高档上拉时整张面板最多上移 41.9 dp。
                         // 无模糊的外阴影只延长底边，不占布局空间，也不参与触摸。
                         s.shadow([nsh_core::BoxShadow {

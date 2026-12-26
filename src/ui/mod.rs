@@ -1,5 +1,5 @@
 //! 公开组件入口：完整重导出 `nsh-ui` 全部组件与基础类型，
-//! 并附加本库独有的移动端原生增强与补充组件。
+//! 并附加本库独有的原生增强与补充组件。
 
 pub use nsh_core::prelude::{text, view};
 
@@ -180,6 +180,8 @@ pub use nsh_ui::{
 };
 
 pub mod haptics;
+#[cfg(target_os = "macos")]
+pub(crate) mod macos;
 pub mod tabs;
 pub use tabs::*;
 pub mod dropdown;

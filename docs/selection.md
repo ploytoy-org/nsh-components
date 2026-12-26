@@ -22,15 +22,17 @@ pub fn appearance() -> impl IntoElement {
 
 | SelectMode | iOS | Android | 桌面 |
 | --- | --- | --- | --- |
-| Auto | Dropdown | Dropdown | Basic |
+| Auto | Dropdown | Dropdown | macOS 默认 Dropdown，其他平台 Basic |
 | Basic | NSH 触发器和可拖动 Sheet | NSH 触发器和可拖动 Sheet | NSH Select |
-| Dropdown | UIButton + UIMenu | PopupWindow | Basic |
+| Dropdown | UIButton + UIMenu | PopupWindow | macOS 使用 NSMenu，其他平台 Basic |
 | Sheet | UIKit PageSheet 分组列表 | NSH Sheet | NSH Sheet |
 | CustomSheet | NSH Sheet | NSH Sheet | NSH Sheet |
 | Wheel | PageSheet 中的 UIPickerView | Basic | Basic |
 | Dialog | Basic | AlertDialog 单选列表 | Basic |
 
-通过 resolved() 获取当前编译目标采用的模式。unsupported_reason() 说明显式请求的模式为何回退。iOS 的 `Auto` 和 `Dropdown` 默认使用带边框的触发器，菜单锚定尾部箭头。iOS 26 展开时由 UIKit 隐藏触发器，取消或选择后恢复。`trigger(element)` 可自定义内容，原生菜单会将自定义触发器作为预览。`native_trigger(true)` 使用无底色的文字和双箭头，`trigger_arrow(false)` 可以隐藏箭头。iOS 原生模式由 UIButton 绘制，Android 原生菜单用透明按钮承接手势并定位，内容由 NSH 排版。Basic 在 `native_trigger(true)` 时沿用共享 Select 的无边框变体。默认带边框的 Basic 和搜索触发器与其他普通触发器共用 `theme().background`，跟随明暗外观更新。
+macOS 使用 NSH 排版触发器，AppKit 的 NSMenu 显示分组、色点和已选标记。`Auto` 配合搜索或清除时保留 Basic。
+
+通过 resolved() 获取当前编译目标的默认模式。unsupported_reason() 说明显式请求的模式为何回退。iOS 的 `Auto` 和 `Dropdown` 默认使用带边框的触发器，菜单锚定尾部箭头。iOS 26 展开时由 UIKit 隐藏触发器，取消或选择后恢复。`trigger(element)` 可自定义内容，原生菜单会将自定义触发器作为预览。`native_trigger(true)` 使用无底色的文字和双箭头，`trigger_arrow(false)` 可以隐藏箭头。iOS 原生模式由 UIButton 绘制，Android 原生菜单用透明按钮承接手势并定位，内容由 NSH 排版。Basic 在 `native_trigger(true)` 时沿用共享 Select 的无边框变体。默认带边框的 Basic 和搜索触发器与其他普通触发器共用 `theme().background`，跟随明暗外观更新。
 
 `NativeSelect` 支持轻点和长按触发器。iOS 下拉菜单由 UIButton 处理按住和滑动选取，Wheel 和 Sheet 在长按时打开面板。Android 的 PopupWindow 与 Dialog 也可长按打开。Basic 和共享 Sheet 在手指移出容差范围、触摸取消或多指操作时放弃长按。展开本身不提交值。Gallery 的标准 Select 和嵌套弹窗也接入了共享长按处理。直接使用上游 `ui::select()` 时保留其原有行为。
 
@@ -43,7 +45,7 @@ pub fn appearance() -> impl IntoElement {
 
 ## Basic 搜索与清除
 
-`native_select(items).mode(SelectMode::Basic)` 保留上游触发器和桌面端键盘交互。iOS 与 Android 上长按或轻点打开带抓手的共享面板，向下拖动抓手或点遮罩取消，长列表打开时会让当前选项可见。直接使用 `ui::select()` 仍沿用上游弹层。
+`native_select(items).mode(SelectMode::Basic)` 保留上游触发器和桌面端键盘交互。macOS 上有选中值时默认让该行对准触发器，空值时在旁侧弹出。链式调用 `.cover(false)` 可让菜单始终从触发器旁展开，空间不足时自动换边。iOS 与 Android 上长按或轻点打开带抓手的共享面板，向下拖动抓手或点遮罩取消，长列表打开时会让当前选项可见。直接使用 `ui::select()` 仍沿用上游弹层。
 
 ```rust
 let selected = signal(None::<SharedString>);

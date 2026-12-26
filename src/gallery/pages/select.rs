@@ -102,7 +102,11 @@ pub fn render() -> impl IntoElement {
             .child(comparison("外观 · Sheet", mode, || {
                 simple(SelectMode::Sheet).sheet_title(false)
             }));
-    if cfg!(any(target_os = "ios", target_os = "android")) {
+    if cfg!(any(
+        target_os = "ios",
+        target_os = "android",
+        target_os = "macos"
+    )) {
         color_examples = color_examples.child(comparison("原生菜单", color, || {
             palette(SelectMode::Dropdown)
         }));
@@ -181,11 +185,15 @@ pub fn render() -> impl IntoElement {
                     .gap_3()
                     .child(bind(palette(SelectMode::Basic), color))
                     .child(bind(
-                        ui::native_select(modes()).placeholder("请选择外观"),
+                        ui::native_select(modes())
+                            .mode(SelectMode::Basic)
+                            .cover(false)
+                            .placeholder("请选择外观"),
                         empty,
                     ))
                     .child(
                         ui::native_select(modes())
+                            .mode(SelectMode::Basic)
                             .disabled(true)
                             .placeholder("已禁用")
                             .bind(|| None, |_| {}),

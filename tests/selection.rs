@@ -14,7 +14,14 @@ fn platform_modes() {
     if !cfg!(target_os = "android") {
         assert_eq!(Mode::Dialog.resolved(), Mode::Basic)
     }
-    if !cfg!(any(target_os = "android", target_os = "ios")) {
+    if cfg!(any(
+        target_os = "ios",
+        target_os = "android",
+        target_os = "macos"
+    )) {
+        assert_eq!(Mode::Auto.resolved(), Mode::Dropdown);
+        assert_eq!(Mode::Dropdown.resolved(), Mode::Dropdown);
+    } else {
         assert_eq!(Mode::Auto.resolved(), Mode::Basic);
         assert_eq!(Mode::Dropdown.resolved(), Mode::Basic);
     }
@@ -282,4 +289,38 @@ fn basic_trigger_tracks_background_on_system_change() {
             assert_eq!(fill(selector), fill("id:canvas"));
         }
     }
+}
+
+#[test]
+fn mac_basic_select_can_open_beside_a_selected_value() {
+    #[component]
+    fn Beside() -> impl IntoElement {
+        view().pt(px(150.)).child(
+            ui::native_select(vec![
+                SelectItem::new("a", "Apple"),
+                SelectItem::new("b", "Banana"),
+            ])
+            .mode(Mode::Basic)
+            .cover(false)
+            .bind(|| Some("a".into()), |_| {}),
+        )
+    }
+    let mut cfg = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Beside>());
+    cfg.environment.os = Os::MacOs;
+    cfg.environment.idiom = nsh_core::platform::Idiom::Desktop;
+    let mut app = nsh_testing::Headless::start(cfg).unwrap();
+    app.first_render().unwrap();
+    let trigger = app.screen().layout("text:Apple").unwrap().unwrap().bounds;
+    app.press("text:Apple").unwrap();
+    app.wait_for("text:Banana").unwrap();
+    let option = app
+        .screen()
+        .layout("text:Apple >> nth=1")
+        .unwrap()
+        .unwrap()
+        .bounds;
+    assert!(
+        option.origin.y >= trigger.origin.y + trigger.size.height,
+        "{trigger:?} {option:?}"
+    );
 }

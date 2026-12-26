@@ -10,6 +10,8 @@
 
 对相同的选项调用 `ui::show_native_dialog(options).await` 可使用 Gallery 的展示方式。Android 使用原生 AlertDialog 和 Button，按下显示圆角水波纹。普通按钮放不下时纵向排列。ActionSheet 始终纵向排列，取消操作移到底部，与其他操作一样静止时背景透明，返回值仍按原始 action ID 匹配。Android 普通弹窗可用 `.close_on_backdrop_press(true)` 开启点背景关闭，ActionSheet 默认开启。点背景或按返回键会得到 `action == None`，点取消按钮则返回该按钮设置的 ID。Android 端仅使用 Tokio 的 sync 功能接收一次性结果，页面任务释放时关闭窗口。
 
+macOS 通过 `ui::show_native_dialog(options).await` 在当前窗口展示 NSAlert。普通确认框和操作菜单在 NSH 挂载事务结束后打开，保留 AppKit 的缩放淡入、按钮顺序和快捷键。等待任务取消后关闭所属弹窗。
+
 输入弹窗、空操作列表和其他平台仍由 NSH 处理。需要手动调用 `closer()` 时保留 `options.show()`。
 
 ## Sheet
@@ -18,7 +20,7 @@
 
 Android 的原生 Slider 从按下到松手或取消由系统 SeekBar 跟踪，斜拖时外层滚动区和 Sheet 不会接管。需滚动页面或切换面板高度时，可从滑块外起拖。禁用的滑块不保留触摸。
 
-Android 的 NativeSheet 配置了停靠档位时，超过最高档仍可上拉回弹。面板底色延伸到回弹时露出的区域，随 `.panel_background(...)` 更新，不增加底部内边距，也不改变 `.edge_to_edge(true)` 的可滚动范围。如果内容区底部另有底色，可用 `.stretch_background(|| Some(rgb(0xf2f2f7).into()))` 单独指定回弹露出的颜色。返回 `None` 时恢复跟随面板底色。
+Android 和桌面端的 NativeSheet 配置了停靠档位时，超过最高档仍可上拉回弹。面板底色延伸到回弹时露出的区域，随 `.panel_background(...)` 更新，不增加底部内边距，也不改变 `.edge_to_edge(true)` 的可滚动范围。如果内容区底部另有底色，可用 `.stretch_background(|| Some(rgb(0xf2f2f7).into()))` 单独指定回弹露出的颜色。返回 `None` 时恢复跟随面板底色。
 
 iOS 的 NativeSheet 内，从可用的 Slider、ColorPicker 色区或通道滑块起拖时，手势留给控件。内嵌和 Popover 取色器共用这一行为。标题、抓手和其他内容区域仍可按系统规则切换档位、关闭或滚动。
 

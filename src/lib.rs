@@ -13,9 +13,14 @@ pub use ui::haptics;
 #[cfg(feature = "gallery")]
 pub mod gallery;
 
-// NSH CLI 从 crate 根部发现模块。移动端原生控件按编译目标注册。
+// NSH CLI 从 crate 根部发现模块。原生控件按编译目标注册。
 #[native_module("nsh-components")]
 fn native(_registry: &mut Registry) {}
+
+#[nsh_core::element::native_components(macos)]
+fn macos_components(c: &nsh_platform_macos::Components) {
+    ui::macos::register(c);
+}
 
 #[nsh_core::element::native_components(ios)]
 fn ios_components(c: &nsh_platform_ios::Components) {

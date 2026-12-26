@@ -4,6 +4,21 @@ use nsh_core::prelude::*;
 use std::time::Duration;
 
 pub fn render() -> impl IntoElement {
+    let (system_title, system_help) = match std::env::consts::OS {
+        "macos" => (
+            "macOS 系统原生按钮",
+            "使用 AppKit 的 NSButton。macOS 26 起可对比普通、实心和两种玻璃外观。",
+        ),
+        "android" => (
+            "Android 系统原生按钮",
+            "使用主题主色和原生水波纹，支持自定义宽高。长按可观察按压反馈。",
+        ),
+        "ios" => (
+            "iOS 系统原生按钮与液态玻璃",
+            "Standard 为纯文字，Filled 为实心按钮。iOS 26 起支持两种玻璃外观，旧系统分别回退到纯文字和实心按钮。",
+        ),
+        _ => ("系统按钮的共享样式", "当前平台使用 nsh-ui 的按钮。"),
+    };
     let count = signal(0u32);
     let saving = signal(false);
     let increment = move || count.update(|v| *v += 1);
@@ -212,14 +227,15 @@ pub fn render() -> impl IntoElement {
             ),
         )
         .child(
-            section_desc(
-                if cfg!(target_os = "android") { "Android 系统原生按钮" } else { "移动端系统原生按钮与 iOS 26 液态玻璃" },
-                if cfg!(target_os = "android") { "使用主题主色和原生水波纹，支持自定义宽高。长按可观察按压反馈。" } else { "iOS 默认为无背景纯文字按钮（Standard），另提供 Filled 实心样式；iOS 26+ 支持 Glass / ProminentGlass 液态玻璃，iOS 26 以下 Glass 默认回退纯文字、ProminentGlass 回退实心；桌面端回退 nsh-ui::Button。" },
-            )
-            .child(
+            section_desc(system_title, system_help).child(
                 ui::card_content().gap_3().child(
                     row()
-                        .child(ui::system_button("Native Button", Standard, false, increment))
+                        .child(ui::system_button(
+                            "Native Button",
+                            Standard,
+                            false,
+                            increment,
+                        ))
                         .child(ui::system_button_with_size(
                             "Filled",
                             Filled,
@@ -229,10 +245,18 @@ pub fn render() -> impl IntoElement {
                             increment,
                         ))
                         .child(ui::system_button_with_size(
-                            if cfg!(target_os = "android") { "大按钮" } else { "Glass" },
+                            if cfg!(target_os = "android") {
+                                "大按钮"
+                            } else {
+                                "Glass"
+                            },
                             Glass,
                             false,
-                            if cfg!(target_os = "android") { (144., 64.) } else { (120., 44.) },
+                            if cfg!(target_os = "android") {
+                                (144., 64.)
+                            } else {
+                                (120., 44.)
+                            },
                             Some("sparkles"),
                             increment,
                         ))
@@ -245,10 +269,15 @@ pub fn render() -> impl IntoElement {
                             increment,
                         ))
                         .child(ui::system_button("原生禁用", Standard, true, increment))
-                        .child(ui::system_button("原生点击震动", Standard, false, move || {
-                            crate::haptics::button();
-                            increment();
-                        })),
+                        .child(ui::system_button(
+                            "原生点击震动",
+                            Standard,
+                            false,
+                            move || {
+                                crate::haptics::button();
+                                increment();
+                            },
+                        )),
                 ),
             ),
         )

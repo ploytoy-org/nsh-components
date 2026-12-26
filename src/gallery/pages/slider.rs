@@ -155,8 +155,8 @@ pub fn render() -> impl IntoElement {
         )
         .child(
             section_desc(
-                "移动端系统原生滑块",
-                "连续滑块每 1 格反馈，步进滑块每 10 格反馈。快捷设值不震动。",
+                "系统滑块",
+                "移动端连续滑块每 1 格反馈，步进滑块每 10 格反馈。快捷设值不震动。",
             )
             .child(
                 ui::card_content()

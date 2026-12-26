@@ -88,8 +88,15 @@ fn native_toast_handle_rejects_late_results_and_closes_only_its_message() {
 }
 
 #[test]
-fn android_sheet_stretch_follows_panel_background() {
-    use nsh_core::{MountItem, platform::Os, prelude::*};
+fn sheet_stretch_follows_panel_background() {
+    use nsh_core::platform::Os;
+    for os in [Os::Android, Os::MacOs, Os::Windows, Os::Linux] {
+        check_sheet_stretch(os);
+    }
+}
+
+fn check_sheet_stretch(platform: nsh_core::platform::Os) {
+    use nsh_core::{MountItem, prelude::*};
     use std::sync::{Arc, Mutex};
 
     #[component]
@@ -116,7 +123,7 @@ fn android_sheet_stretch_follows_panel_background() {
     }
 
     let mut cfg = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Panel>());
-    cfg.environment.os = Os::Android;
+    cfg.environment.os = platform;
     let mut app = nsh_testing::Headless::start(cfg).unwrap();
     let colors = Arc::new(Mutex::new(Vec::new()));
     let observed = colors.clone();

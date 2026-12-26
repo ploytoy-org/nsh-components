@@ -28,14 +28,16 @@ fn settings() -> impl IntoElement {
 
 ## Basic 列表与原生控件
 
-列表布局与行内控件独立配置。Basic 列表默认优先使用可用的移动端原生控件，可通过 `NativeListOptions::native_controls` 传入布尔值或响应式绑定。移动端 Gallery 在 Basic 模式下提供「选项 → 优先原生控件」。切换时保留模型中的输入值、选择值和开关状态。
+列表布局与行内控件独立配置。Basic 列表默认优先使用可用的原生控件，可通过 `NativeListOptions::native_controls` 传入布尔值或响应式绑定。移动端和 macOS Gallery 在 Basic 模式下提供「选项 → 优先原生控件」。切换时保留模型中的输入值、选择值和开关状态。
 
-| 控件 | iOS 原生优先 | Android 原生优先 | 关闭原生优先或桌面端 |
+| 控件 | iOS 原生优先 | Android 原生优先 | 关闭原生优先或其他桌面平台 |
 | --- | --- | --- | --- |
 | 长按行菜单 | UIContextMenuInteraction | PopupWindow | Android 使用 NSH ContextMenu 识别长按并打开居中的 DropdownMenu，其他平台使用 NSH ContextMenu |
 | Switch | UISwitch | android.widget.Switch | NSH Switch |
 | Picker、Dropdown、分组标题菜单 | UIButton 菜单，旧系统轻点正文时使用系统选择面板 | PopupWindow | NSH 菜单 |
 | Wheel | UIPickerView | PopupWindow | NSH 单选菜单 |
+
+macOS 的 Basic 列表默认使用 NSSwitch 和 NSMenu，行尾选择、操作、滚轮回退及分组标题菜单均按触发器定位。行上下文菜单保留 NSH ContextMenu。
 
 Android 的行菜单按整行宽度居中，即使触摸的是「别名」或「工作区备注」的标题。右侧选择器仍贴着触发器末端展开。分组标题菜单展开时触发器变淡。Basic 行首图标使用主题主色，尾部箭头保留次要色。示例中的编辑、全选和取色 Sheet 的取消、完成只在 iOS 使用系统按钮。
 

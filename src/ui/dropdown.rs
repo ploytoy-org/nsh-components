@@ -8,7 +8,7 @@ pub struct DropdownProps {
     pub label: Prop<SharedString>,
     #[prop(default)]
     pub items: Prop<Vec<DropdownItem>>,
-    /// 移动端默认使用系统菜单，桌面和 Web 使用 Basic。
+    /// iOS、Android 和 macOS 默认使用系统菜单，其他平台使用 Basic。
     #[prop(default = true)]
     pub native: Prop<bool>,
     /// 使用主色文字与双箭头，和菜单的渲染方式独立。
@@ -22,8 +22,8 @@ pub struct DropdownProps {
     pub trigger: Prop<Option<Slot>>,
     #[prop(default)]
     pub placement: Prop<Placement>,
-    /// 移动端默认相对触发器居中，桌面端默认靠尾部。
-    #[prop(default = default_align())]
+    /// 默认相对触发器水平居中，靠近窗口边缘时避让。
+    #[prop(default = Align::Center)]
     pub align: Prop<Align>,
     /// Basic 菜单的最大高度。长列表使用可滚动的容器。
     #[prop(default = px(360.))]
@@ -39,14 +39,6 @@ pub struct DropdownProps {
 fn mobile_menu() -> bool {
     use nsh_core::platform::Os;
     matches!(nsh_core::element::try_os(), Some(Os::Ios | Os::Android))
-}
-
-fn default_align() -> Align {
-    if mobile_menu() {
-        Align::Center
-    } else {
-        Align::End
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Event)]
@@ -231,8 +223,8 @@ pub fn Dropdown(props: DropdownProps, cx: Scope<DropdownEvent>) -> impl IntoElem
         if disabled.get() {
             return trigger.disabled(true).into_element();
         }
-        #[cfg(any(target_os = "android", target_os = "ios"))]
-        if props.native.get() {
+        #[cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))]
+        if props.native.get() && ui::system_controls::available() {
             return menu_anchor(
                 trigger,
                 open,
@@ -317,7 +309,7 @@ fn native_menu(props: &DropdownProps) -> nsh_core::JsonValue {
     state
 }
 
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", target_os = "macos"))]
 fn native_menu(props: &DropdownProps) -> nsh_core::JsonValue {
     fn entry(item: &DropdownItem) -> nsh_core::JsonValue {
         serde_json::json!({
@@ -330,11 +322,15 @@ fn native_menu(props: &DropdownProps) -> nsh_core::JsonValue {
         })
     }
     let mut state = menu_state(props);
+    #[cfg(target_os = "macos")]
+    {
+        state["placement"] = format!("{:?}", props.placement.get()).into();
+    }
     state["actions"] = props.items.with(|items| items.iter().map(entry).collect());
     state
 }
 
-#[cfg(any(target_os = "ios", target_os = "android"))]
+#[cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))]
 fn menu_state(props: &DropdownProps) -> nsh_core::JsonValue {
     let rgba = |c| nsh_core::Color::from(nsh_core::element::color(c)).0;
     let align = match props.align.get() {
@@ -352,7 +348,7 @@ fn menu_state(props: &DropdownProps) -> nsh_core::JsonValue {
 
 // 复用 NativeSelect 的原生按钮与显隐事件。UIKit 展开前会结束窗口编辑，
 // 也会在 iOS 26 提起自定义触发器，避免透明按钮的文字留在菜单下方。
-#[cfg(any(target_os = "ios", target_os = "android"))]
+#[cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))]
 fn menu_anchor(
     trigger: View,
     open: Signal<bool>,

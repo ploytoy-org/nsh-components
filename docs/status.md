@@ -1,5 +1,11 @@
 # 进度与验收
 
+## 2026-12-26 macOS 原生控件与桌面弹层
+
+- macOS 增加 AppKit 按钮、开关、滑块及 Dropdown 和 Select 共用的 NSMenu。Basic 列表可切换原生控件，GlassEffect 在 macOS 26 起使用 NSGlassEffectView。独立 Dropdown 各平台默认居中，桌面 Basic Select 可通过 `.cover(false)` 避开触发器。
+- 桌面 NativeSheet 在最高档上拉时延伸面板底色。macOS 的 `show_native_dialog` 在挂载事务后打开普通 NSAlert 和操作菜单，输入弹窗和直接调用 `options.show()` 的路径保持不变。
+- 本机默认 55 项、Gallery 126 项测试通过。示例配置、格式、full、示例包、严格 Clippy、发布清单、iOS 和 Android arm64 检查通过。Gallery 完成 NSH 构建、macOS 链接及启动检查。独立 AppKit 测试覆盖控件事件、菜单定位与取消，窗口采样确认 NSAlert 出现缩放和淡入中间帧。尚未逐页人工验收 Gallery 外观及鼠标上拉回弹，未在 Windows 和 Linux 真机测试。
+
 ## 2026-12-26 Gallery 发布说明
 
 - Gallery Release 按正式标签范围提取 `feat`、`fix` 和 `perf` 提交，按描述去重并保留各平台安装说明。可用 `tools/release.py --notes vX.Y.Z` 在本地预览，见[发布指南](release.md#发布说明)。

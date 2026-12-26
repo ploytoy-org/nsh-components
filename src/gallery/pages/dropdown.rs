@@ -143,7 +143,7 @@ pub fn render() -> impl IntoElement {
         .child(
             section_desc(
                 "项目菜单",
-                "手机默认居中，桌面默认靠右。试试「显示方式」子菜单。",
+                "菜单默认与触发器水平居中。试试「显示方式」子菜单。",
             )
             .child(
                 ui::card_content()
@@ -152,16 +152,23 @@ pub fn render() -> impl IntoElement {
                     .child(recent()),
             ),
         )
-        .when(cfg!(any(target_os = "android", target_os = "ios")), |v| {
-            v.child(
-                section("原生项目菜单").child(
-                    ui::card_content()
-                        .gap_2()
-                        .child(pair(true, false, last))
-                        .child(recent()),
-                ),
-            )
-        })
+        .when(
+            cfg!(any(
+                target_os = "ios",
+                target_os = "android",
+                target_os = "macos"
+            )),
+            |v| {
+                v.child(
+                    section("原生项目菜单").child(
+                        ui::card_content()
+                            .gap_2()
+                            .child(pair(true, false, last))
+                            .child(recent()),
+                    ),
+                )
+            },
+        )
         .child(
             section_desc("分区与快捷键", "按功能分组，右侧快捷键仅作提示。").child(
                 ui::card_content()
@@ -309,9 +316,14 @@ pub fn render() -> impl IntoElement {
                 ui::card_content()
                     .gap_2()
                     .child(pair(false, true, last))
-                    .when(cfg!(any(target_os = "ios", target_os = "android")), |v| {
-                        v.child(pair(true, true, last))
-                    }),
+                    .when(
+                        cfg!(any(
+                            target_os = "ios",
+                            target_os = "android",
+                            target_os = "macos"
+                        )),
+                        |v| v.child(pair(true, true, last)),
+                    ),
             ),
         )
 }

@@ -171,10 +171,10 @@ fn dropdown_custom_trigger_respects_disabled_items_and_reports_id() {
 
 #[test]
 fn dropdown_position_and_scroll() {
-    for os in [Os::Ios, Os::Android, Os::MacOs] {
+    for os in [Os::Ios, Os::Android, Os::MacOs, Os::Windows, Os::Linux] {
         let mut cfg = EngineConfig::new(nsh_testing::windowed_root::<DropdownPage>());
         cfg.environment.os = os;
-        cfg.environment.idiom = if os == Os::MacOs {
+        cfg.environment.idiom = if os.is_desktop() {
             Idiom::Desktop
         } else {
             Idiom::Phone
@@ -219,12 +219,7 @@ fn dropdown_position_and_scroll() {
             );
             let x = bounds.origin.x.0;
             let width = bounds.size.width.0;
-            if os == Os::MacOs {
-                // 全宽按钮右缘在 361，滚动区还需扣掉菜单内边距。
-                assert!((x + width - 356.).abs() <= 1.);
-            } else {
-                assert!((x + width / 2. - 201.).abs() <= 1.);
-            }
+            assert!((x + width / 2. - 201.).abs() <= 1., "{os:?} {bounds:?}");
         }
         app.press_key("escape").unwrap();
         app.press("浏览全部文档").unwrap();

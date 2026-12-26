@@ -9,7 +9,9 @@ pub fn render() -> impl IntoElement {
             0 => ui::native_dialog()
                 .title("处理当前草稿")
                 .close_on_backdrop_press(true)
-                .description("这是平台原生确认弹窗（UIAlertController / Android AlertDialog）。")
+                .description(
+                    "这是平台原生确认弹窗（UIAlertController / Android AlertDialog / NSAlert）。",
+                )
                 .cancel("cancel", "取消")
                 .action("archive", "归档")
                 .destructive("delete", "删除"),

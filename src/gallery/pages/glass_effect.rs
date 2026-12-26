@@ -46,7 +46,7 @@ fn apply_glass_surface(
         return shaped;
     }
     let tint = glass_tint_color(tint_idx, alpha_idx);
-    if ui::ios_glass_available() {
+    if ui::glass_available() {
         shaped.glass_tint_color(tint)
     } else if let Some(color) = tint {
         let base_color = glass_tint_base(tint_idx).unwrap_or(color);
@@ -257,7 +257,7 @@ fn GlassEffectPage(cx: Scope<NoEvent>) -> impl IntoElement {
     });
     let last = signal("尚未操作".to_string());
 
-    let available = ui::ios_glass_available();
+    let available = ui::glass_available();
     let kind = move || GLASS_STYLES[style_idx.get().min(2)];
     let style_summary = move || {
         let style_label = GLASS_STYLE_LABELS[style_idx.get().min(2)];
@@ -345,7 +345,7 @@ fn GlassEffectPage(cx: Scope<NoEvent>) -> impl IntoElement {
                                                 ui::badge()
                                                     .variant(ui::BadgeVariant::Outline)
                                                     .child(if available {
-                                                        "API：UIGlassEffect"
+                                                        if cfg!(target_os = "macos") { "API：NSGlassEffectView" } else { "API：UIGlassEffect" }
                                                     } else {
                                                         "API：Fallback"
                                                     }),
@@ -597,7 +597,7 @@ fn GlassEffectPage(cx: Scope<NoEvent>) -> impl IntoElement {
                                                             ),
                                                     )
                                                     .child(note(
-                                                        "tintColor 通过 NSH .glass_tint_color() 实时传入原生 UIGlassEffect；材质为 None 时不生效。",
+                                                        "tintColor 通过 NSH .glass_tint_color() 实时传入原生玻璃视图，材质为 None 时不生效。",
                                                     )),
                                             ),
                                         )
@@ -650,7 +650,7 @@ fn GlassEffectPage(cx: Scope<NoEvent>) -> impl IntoElement {
                                                             ),
                                                     )
                                                     .child(note(
-                                                        "iOS 26 通过 UICornerConfiguration 同步玻璃圆角，按压交互形变时保持同心边缘。",
+                                                        "玻璃圆角跟随所选形状。交互形变取决于系统版本。",
                                                     )),
                                             ),
                                         ),
@@ -855,13 +855,13 @@ pub fn render_inline() -> impl IntoElement {
     let interactive = signal(true);
     let kind = move || GLASS_STYLES[style_idx.get().min(2)];
 
-    section("iOS 26 液态玻璃（UIGlassEffect）").child(
+    section("系统液态玻璃").child(
         ui::card_content()
             .gap_3()
-            .child(note(if ui::ios_glass_available() {
+            .child(note(if ui::glass_available() {
                 "当前设备支持 Liquid Glass 原生材质。"
             } else {
-                "当前平台不支持 UIGlassEffect，已自动降级为卡片表面。"
+                "当前平台不支持原生液态玻璃，已自动降级为卡片表面。"
             }))
             .child(
                 ui::toggle_group()

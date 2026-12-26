@@ -35,7 +35,7 @@ pub(super) fn body(
         provide_context(feedback);
         let m = structure.get();
         let prefer_native = native_controls.as_ref().is_none_or(Reactive::get);
-        let native = prefer_native && cfg!(any(target_os = "ios", target_os = "android"));
+        let native = prefer_native && ui::system_controls::available();
         let system_menu = prefer_native
             && matches!(
                 nsh_core::element::os(),
@@ -440,7 +440,7 @@ fn row(
                             .is_some_and(|(_, r)| r.kind == ListKind::Switch(true))
                     })
                 };
-                #[cfg(any(target_os = "ios", target_os = "android"))]
+                #[cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))]
                 if native {
                     row = row.child(ui::system_controls::switch_control(
                         &r.title,
@@ -460,7 +460,7 @@ fn row(
                 } else {
                     row = row.child(basic_switch(r, checked, disabled, send));
                 }
-                #[cfg(not(any(target_os = "ios", target_os = "android")))]
+                #[cfg(not(any(target_os = "ios", target_os = "android", target_os = "macos")))]
                 {
                     row = row.child(basic_switch(r, checked, disabled, send));
                 }
@@ -1036,9 +1036,9 @@ fn choice(
             .dialog_title(trigger.dialog_title)
             .placeholder(title.to_owned())
             .bind_content(
-                #[cfg(any(target_os = "ios", target_os = "android"))]
+                #[cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))]
                 Some(ui::native_select::ListSelectTrigger {
-                    #[cfg(target_os = "android")]
+                    #[cfg(any(target_os = "android", target_os = "macos"))]
                     content: trigger.content,
                     target,
                     open,

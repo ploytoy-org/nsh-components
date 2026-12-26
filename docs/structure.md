@@ -6,18 +6,19 @@
 nsh-components/
 ├── Cargo.toml                 库清单、功能开关和 workspace（NSH 0.11 + nsh-ui）
 ├── Cargo.lock                 开发与示例共用的解析结果
-├── build.rs                   iOS Objective-C 静态编译（table.m / basic.m / Select.m / launch.m）
+├── build.rs                   按目标平台静态编译 UIKit 或 AppKit 的 Objective-C 源文件
 ├── src/
 │   ├── lib.rs                 公开入口、上游重导出（core/base/nsh_ui）、NSH 模块注册
 │   ├── theme/                 NSH 主题、OKLab 派生令牌、默认圆角与移动端启动外观同步（mod.rs / launch.rs / launch.m）
 │   ├── ui/                    按组件组织的公开入口（经 `mod.rs` 扁平重导出为 `ui::*`）
 │   │   ├── mod.rs             重导出全部 nsh-ui 组件 + 导出本库原生/扩展组件与跨平台 `app_window`
 │   │   ├── color_picker.rs    ColorPicker（遵循 nsh-ui 令牌，可嵌入 NativeList）
-│   │   ├── dropdown.rs        Dropdown 操作菜单（Basic、UIKit UIMenu、Android PopupWindow）
-│   │   ├── glass_effect.rs    GlassEffect（iOS 26 UIGlassEffect 与降级）
+│   │   ├── dropdown.rs        Dropdown 操作菜单（Basic、UIKit UIMenu、Android PopupWindow、AppKit NSMenu）
+│   │   ├── glass_effect.rs    GlassEffect（UIGlassEffect、NSGlassEffectView 与降级）
 │   │   ├── haptics.rs         公开 haptics 模块、滑块分档限流与旧款 iPhone 的 AudioServices 降级
 │   │   ├── link.rs            Link 轻量主题超链接
-│   │   ├── native_dialog.rs   NativeDialog 系统原生弹窗 / ActionSheet
+│   │   ├── macos.rs / macos.m AppKit 控件和 NSMenu 的注册、属性与事件
+│   │   ├── native_dialog.rs   NativeDialog 入口，native_dialog/ 下为 Android 与 macOS 适配
 │   │   ├── native_list/       NativeList 跨平台模型、Basic 分组列表（NSH Item）、取色弹层与 iOS UICollectionView List（mod.rs / basic.rs / basic.m / color.rs / ios.rs / table.m）
 │   │   ├── native_select/     NativeSelect（iOS Dropdown/Wheel/Sheet、Android Dropdown/Dialog，mod.rs / ios.rs / android.rs / Select.m / Select.h，与 NativeList 共用 iOS 滚轮弹层）
 │   │   ├── native_sheet.rs    NativeSheet（iOS 原生 PageSheet/FormSheet，非 iOS 回退通用 Sheet）
@@ -25,7 +26,7 @@ nsh-components/
 │   │   ├── native_toast/      原生提示状态、UIKit 胶囊和 HUD、Android PopupWindow
 │   │   ├── search_field.rs    SearchField（InputGroup 预设）
 │   │   ├── tabs.rs            水平 Tabs（nsh-base 选中跟踪、nsh-ui 主题令牌、胶囊与下划线）
-│   │   └── system_controls/   移动端系统按钮、开关、滑块及 iOS 滚动触摸延迟扩展（ios/scroll_touch.rs）
+│   │   └── system_controls/   系统按钮、开关、滑块及 iOS 滚动触摸延迟扩展（ios/scroll_touch.rs）
 │   └── gallery/               可选的 65 项组件示例（对标 rn-ui-kit 调试首页，原生 nav_stack + NativeList + NativeSheet）
 │       ├── mod.rs             画廊入口 `home()` / `page()` 与通用卡片辅助函数
 │       ├── catalog.rs         65 项组件目录清单与路由分发

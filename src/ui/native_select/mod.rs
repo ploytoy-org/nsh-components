@@ -1,4 +1,4 @@
-//! 移动端原生单选选择器（支持 iOS Dropdown / Wheel / Native Sheet 与 Android Dropdown / Dialog）。
+//! 原生单选选择器，支持 iOS、Android 和 macOS 的原生菜单。
 //! Basic 保留上游触发器与桌面弹出菜单，手机上的选项与共享 Sheet 共用可拖动面板。
 
 use crate::theme::theme;
@@ -33,7 +33,13 @@ impl SelectMode {
     pub fn resolved(self) -> Self {
         match self {
             Self::Sheet | Self::CustomSheet => self,
-            Self::Auto | Self::Dropdown if cfg!(any(target_os = "ios", target_os = "android")) => {
+            Self::Auto | Self::Dropdown
+                if cfg!(any(
+                    target_os = "ios",
+                    target_os = "android",
+                    target_os = "macos"
+                )) =>
+            {
                 Self::Dropdown
             }
             Self::Wheel if cfg!(target_os = "ios") => Self::Wheel,
@@ -49,12 +55,12 @@ impl SelectMode {
         Some(match self {
             Self::Wheel => "Wheel 仅在 iOS 可用",
             Self::Dialog => "Dialog 仅在 Android 可用",
-            _ => "原生下拉菜单仅在移动端可用",
+            _ => "原生下拉菜单仅在 iOS、Android 和 macOS 可用",
         })
     }
 }
 
-/// 移动端原生增强选择器配置。
+/// 原生增强选择器配置。
 pub struct NativeSelect {
     items: Vec<SelectItem>,
     swatches: std::collections::BTreeMap<String, u32>,
@@ -65,6 +71,7 @@ pub struct NativeSelect {
     actions_only: bool,
     searchable: bool,
     clear: Option<Rc<dyn Fn()>>,
+    cover: Option<bool>,
     dropdown_align: Option<Align>,
     dropdown_edge_offset: Option<Points>,
     android_dropdown_width: Points,
@@ -78,7 +85,7 @@ pub struct NativeSelect {
     trigger: Option<AnyElement>,
 }
 
-/// 创建移动端原生增强选择器。桌面端的 Basic 模式使用上游 Select。
+/// 创建原生增强选择器。桌面端的 Basic 模式使用上游 Select。
 pub fn native_select(items: Vec<SelectItem>) -> NativeSelect {
     NativeSelect {
         items,
@@ -90,6 +97,7 @@ pub fn native_select(items: Vec<SelectItem>) -> NativeSelect {
         actions_only: false,
         searchable: false,
         clear: None,
+        cover: None,
         dropdown_align: None,
         dropdown_edge_offset: None,
         android_dropdown_width: px(208.),
@@ -104,10 +112,10 @@ pub fn native_select(items: Vec<SelectItem>) -> NativeSelect {
     }
 }
 
-#[cfg(any(target_os = "ios", target_os = "android"))]
+#[cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))]
 /// 分组标题或行尾的独立触发器，行正文也可请求它展开。
 pub(super) struct ListSelectTrigger {
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "macos"))]
     pub content: AnyElement,
     pub target: nsh_core::element::ElementRef,
     pub label: String,
@@ -167,6 +175,12 @@ impl NativeSelect {
     /// 按选项 value 设置圆形颜色标记，颜色为 24 位 RGB。
     pub fn swatch(mut self, value: impl Into<String>, rgb: u32) -> Self {
         self.swatches.insert(value.into(), rgb & 0xffffff);
+        self
+    }
+
+    /// 桌面 Basic 菜单是否将已选行对准触发器。省略时遵循平台默认值。
+    pub fn cover(mut self, enabled: bool) -> Self {
+        self.cover = Some(enabled);
         self
     }
 
@@ -332,7 +346,7 @@ impl NativeSelect {
         change: impl Fn(SharedString) + 'static,
     ) -> AnyElement {
         self.bind_content(
-            #[cfg(any(target_os = "ios", target_os = "android"))]
+            #[cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))]
             None,
             value,
             change,
@@ -347,11 +361,22 @@ impl NativeSelect {
     // 列表已提供完整的标题、值和边距，使用行自身的点击事件。
     pub(super) fn bind_content(
         mut self,
-        #[cfg(any(target_os = "ios", target_os = "android"))] mut row: Option<ListSelectTrigger>,
+        #[cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))] mut row: Option<
+            ListSelectTrigger,
+        >,
         value: impl Fn() -> Option<SharedString> + Copy + 'static,
         change: impl Fn(SharedString) + 'static,
     ) -> AnyElement {
         let mode = self.mode.resolved();
+        #[cfg(target_os = "macos")]
+        let mode = if mode == SelectMode::Dropdown
+            && (!super::macos::registered()
+                || (self.mode == SelectMode::Auto && (self.searchable || self.clear.is_some())))
+        {
+            SelectMode::Basic
+        } else {
+            mode
+        };
         let custom = self.trigger.take();
         let data = Rc::new(self);
         let disabled = data.disabled || !data.items.iter().any(|i| !i.disabled);
@@ -366,13 +391,16 @@ impl NativeSelect {
         if mode == SelectMode::Basic {
             let item_data = data.clone();
             let value_data = data.clone();
-            let mut select = nsh_ui::select().align(data.dropdown_align.unwrap_or(
-                if cfg!(any(target_os = "android", target_os = "ios")) {
-                    Align::Start
-                } else {
-                    Align::End
-                },
-            ));
+            let mut select =
+                nsh_ui::select()
+                    .cover(data.cover)
+                    .align(data.dropdown_align.unwrap_or(
+                        if cfg!(any(target_os = "ios", target_os = "android")) {
+                            Align::Start
+                        } else {
+                            Align::End
+                        },
+                    ));
             if !data.arrow {
                 select = select.icon_class("hidden");
             }
@@ -498,7 +526,7 @@ impl NativeSelect {
                 .into_element()
         };
 
-        #[cfg(any(target_os = "android", target_os = "ios"))]
+        #[cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))]
         if !matches!(
             mode,
             SelectMode::Basic | SelectMode::Sheet | SelectMode::CustomSheet
@@ -608,7 +636,7 @@ impl NativeSelect {
                         .h(px(if header { 41. } else { 28. }))
                         .into_element()
                 }
-                #[cfg(target_os = "android")]
+                #[cfg(any(target_os = "android", target_os = "macos"))]
                 {
                     view()
                         .child(row.content)
