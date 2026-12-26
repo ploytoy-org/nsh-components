@@ -32,7 +32,7 @@ pub fn appearance() -> impl IntoElement {
 
 macOS 使用 NSH 排版触发器，AppKit 的 NSMenu 显示分组、色点和已选标记。`Auto` 配合搜索或清除时保留 Basic。
 
-通过 resolved() 获取当前编译目标的默认模式。unsupported_reason() 说明显式请求的模式为何回退。iOS 的 `Auto` 和 `Dropdown` 默认使用带边框的触发器。iOS 15–18 上普通和自定义独立触发器的菜单默认水平居中，向上展开时贴上沿，向下展开时贴下沿。iOS 26 展开时由 UIKit 隐藏触发器，取消或选择后恢复。`trigger(element)` 可自定义内容，原生菜单会将自定义触发器作为预览。`native_trigger(true)` 使用无底色的文字和双箭头，`trigger_arrow(false)` 可以隐藏箭头。iOS 原生模式由 UIButton 绘制，Android 原生菜单用透明按钮承接手势并定位，内容由 NSH 排版。Basic 在 `native_trigger(true)` 时沿用共享 Select 的无边框变体。默认带边框的 Basic 和搜索触发器与其他普通触发器共用 `theme().background`，跟随明暗外观更新。
+通过 resolved() 获取当前编译目标的默认模式。unsupported_reason() 说明显式请求的模式为何回退。iOS 的 `Auto` 和 `Dropdown` 默认使用带边框的触发器。iOS 15–18 上普通和自定义独立触发器的菜单默认水平居中，向上展开时贴上沿，向下展开时贴下沿。iOS 26 起，普通、自定义和原生文字样式的独立触发器均以自身水平中心为默认锚点。展开时由 UIKit 隐藏触发器，取消或选择后恢复。`trigger(element)` 可自定义内容，原生菜单会将自定义触发器作为预览。`native_trigger(true)` 使用无底色的文字和双箭头，`trigger_arrow(false)` 可以隐藏箭头。iOS 原生模式由 UIButton 绘制，Android 原生菜单用透明按钮承接手势并定位，内容由 NSH 排版。Basic 在 `native_trigger(true)` 时沿用共享 Select 的无边框变体。默认带边框的 Basic 和搜索触发器与其他普通触发器共用 `theme().background`，跟随明暗外观更新。
 
 `NativeSelect` 支持轻点和长按触发器。iOS 下拉菜单由 UIButton 处理按住和滑动选取，Wheel 和 Sheet 在长按时打开面板。Android 的 PopupWindow 与 Dialog 也可长按打开。Basic 和共享 Sheet 在手指移出容差范围、触摸取消或多指操作时放弃长按。展开本身不提交值。Gallery 的标准 Select 和嵌套弹窗也接入了共享长按处理。直接使用上游 `ui::select()` 时保留其原有行为。
 
@@ -41,7 +41,7 @@ macOS 使用 NSH 排版触发器，AppKit 的 NSMenu 显示分组、色点和已
 - `swatch(value, rgb)` 按选项 ID 绑定 24 位 RGB 值。展开列表和收起后的默认触发器都显示色点，未配置的选项保留纯文字。NativeList 的 `ListRow::swatch` 使用对应选项文字作键。
 - 连续同名的组共用标题。iOS 滚轮显示文字和色点，过滤禁用项，点「完成」才提交。其他模式将禁用项留在原位置。全部禁用或空列表时触发器不可用。
 - Android 的原生下拉菜单使用 PopupWindow 和可滚动的系统视图。Dialog 使用 AlertDialog，默认把 `placeholder` 显示为标题。使用 `.dialog_title(false)` 可单独隐藏标题，保留触发器的占位文案，独立于 `.sheet_title(...)`。单选项用浅主色背景标识，操作菜单没有选中态。原生 Select、Dropdown 和列表长按菜单的可用项使用独立遮罩显示系统按压水波纹。Android Basic 菜单也采用背景标记，Sheet 以右侧主题色对勾指示当前值。展开期间触发器变淡，选值和取消后恢复。直接调用上游 `ui::select()` 时沿用其样式。
-- 桌面端的独立 Select 默认与触发器水平居中，包括 macOS 原生菜单和各桌面平台的 Basic 菜单。可通过 `dropdown_align(nsh_core::overlay::Align::End)` 改为尾端对齐，也可选 `Start` 或 `Center`。Android 独立原生菜单默认居中。NativeList 行尾选择器和分组标题、iOS 的 NativeTrigger 和 iOS 26 起的系统预览保留尾端锚点。移动端 Basic 使用底部面板，不使用锚点对齐。UIKit 决定最终菜单位置。`dropdown_edge_offset(px(8.))` 设置原生首尾锚点向内偏移量。Android 的 `android_dropdown_width(px(248.))` 指定原生下拉菜单宽度，默认 208 dp，受窗口宽度限制。
+- 桌面端的独立 Select 默认与触发器水平居中，包括 macOS 原生菜单和各桌面平台的 Basic 菜单。可通过 `dropdown_align(nsh_core::overlay::Align::End)` 改为尾端对齐，也可选 `Start` 或 `Center`。Android 独立原生菜单默认居中。NativeList 行尾选择器、分组标题以及 iOS 26 以前的独立 NativeTrigger 保留尾端锚点。移动端 Basic 使用底部面板，不使用锚点对齐。UIKit 决定最终菜单位置。`dropdown_edge_offset(px(8.))` 设置原生首尾锚点向内偏移量。Android 的 `android_dropdown_width(px(248.))` 指定原生下拉菜单宽度，默认 208 dp，受窗口宽度限制。
 
 ## Basic 搜索与清除
 
