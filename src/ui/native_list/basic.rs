@@ -42,7 +42,6 @@ pub(super) fn body(
                 nsh_core::platform::Os::Ios
                     | nsh_core::platform::Os::Android
                     | nsh_core::platform::Os::MacOs
-                    | nsh_core::platform::Os::Windows
             );
         let mut body = view()
             .pb_safe_area_plus(px(24.))
@@ -288,10 +287,7 @@ fn context_menu(
                 .iter()
                 .map(|action| nsh_base::MenuButtonItem::new(action.clone(), action.clone()))
                 .collect::<Vec<_>>();
-            if matches!(
-                nsh_core::element::os(),
-                nsh_core::platform::Os::MacOs | nsh_core::platform::Os::Windows
-            ) {
+            if nsh_core::element::os() == nsh_core::platform::Os::MacOs {
                 return ui::native_context_menu()
                     .trigger(content)
                     .items(items)
@@ -402,9 +398,7 @@ fn row(
             .when(!choice_menu, |v| {
                 v.min_h(px(minimum.max(input_height + 16.))).px_4()
             })
-            .when(choice_menu, |v| {
-                v.min_h(px(minimum)).py(px(12.)).px_3().bg(|| theme().card)
-            })
+            .when(choice_menu, |v| v.min_h(px(minimum)).py(px(12.)).px_3())
             .child(label);
         row = row.child(
             view()
@@ -515,11 +509,13 @@ fn row(
                     send,
                 );
                 let pulse = animated_value(0.);
-                let trigger = view().child(row).child(tap_layer(pulse));
                 return if sheet {
+                    let trigger = view().child(row).child(tap_layer(pulse));
                     view()
                         .child(
                             nsh_base::button()
+                                .hover(|v| v.bg(row_hover_bg))
+                                .focus_visible(|v| v.border_2().border_color(|| theme().ring))
                                 .on_press(move || {
                                     play_tap(pulse);
                                     feedback.tick();
@@ -530,6 +526,10 @@ fn row(
                         .child(panel)
                         .into_element()
                 } else {
+                    let trigger = view()
+                        .hover(|v| v.bg(row_hover_bg))
+                        .child(row)
+                        .child(tap_layer(pulse));
                     ui::popover()
                         .align(nsh_core::overlay::Align::End)
                         .trigger(trigger)
@@ -585,10 +585,10 @@ fn row(
     let navigation_pulse =
         (!m.editing && r.kind == ListKind::Navigation).then(|| (animated_value(0.), signal(false)));
     let mut button = nsh_base::button()
-        .hover(|v| v.bg(|| theme().accent))
+        .hover(|v| v.bg(row_hover_bg))
         .when(
             !(cfg!(target_os = "android") && !m.editing && r.kind == ListKind::Navigation),
-            |b| b.active(|v| v.bg(|| theme().card_foreground.opacity(0.14))),
+            |b| b.active(|v| v.bg(row_active_bg)),
         )
         .focus_visible(|v| v.border_2().border_color(|| theme().ring))
         .on_press(move || {
@@ -721,10 +721,19 @@ fn row(
     button.child(row).into_element()
 }
 
+/// 对齐 `nsh-ui` `Tree` 的行交互层级：悬停取 `accent` 半透明，按下与导航打开高亮取 `accent`。
+fn row_hover_bg() -> AdaptiveColor {
+    theme().accent.opacity(0.5)
+}
+
+fn row_active_bg() -> AdaptiveColor {
+    theme().accent
+}
+
 #[cfg(not(target_os = "ios"))]
 fn nav_background(on: bool) -> AdaptiveColor {
     if on {
-        theme().card_foreground.opacity(0.14)
+        row_active_bg()
     } else {
         AdaptiveColor::TRANSPARENT
     }
@@ -747,16 +756,12 @@ fn tap_layer(pulse: AnimatedValue) -> View {
     // 静止时背景本身透明，不依赖另一条透明度绑定来隐藏整行的浅色层。
     #[cfg(target_os = "android")]
     {
-        let ink = theme().card_foreground;
-        layer.bind_background(
-            &pulse.interpolate_colors(&[0., 1.], &[ink.opacity(0.), ink.opacity(0.14)]),
-        )
+        let ink = row_active_bg();
+        layer.bind_background(&pulse.interpolate_colors(&[0., 1.], &[ink.opacity(0.), ink]))
     }
     #[cfg(not(target_os = "android"))]
     {
-        layer
-            .bg(|| theme().card_foreground.opacity(0.14))
-            .bind_opacity(&pulse)
+        layer.bg(row_active_bg).bind_opacity(&pulse)
     }
 }
 
@@ -1021,11 +1026,14 @@ fn choice(
             play_tap(pulse);
         }
     };
-    let wrap = |content: AnyElement| match trigger.row {
-        Some(row) => row
-            .opacity(move || if open.get() { 0.6_f32 } else { 1. })
-            .child(view().max_w(relative(0.55)).child(content))
-            .when_some(pulse, |row, pulse| row.child(tap_layer(pulse)))
+    let wrap = |content: AnyElement, hover: bool| match trigger.row {
+        Some(row) => view()
+            .when(hover, |v| v.hover(|s| s.bg(row_hover_bg)))
+            .child(
+                row.opacity(move || if open.get() { 0.6_f32 } else { 1. })
+                    .child(view().max_w(relative(0.55)).child(content))
+                    .when_some(pulse, |row, pulse| row.child(tap_layer(pulse))),
+            )
             .into_element(),
         None => view()
             .opacity(move || if open.get() { 0.6_f32 } else { 1. })
@@ -1065,16 +1073,18 @@ fn choice(
                 move |v| choose(v.to_string()),
             );
         if header {
-            return wrap(accessory);
+            return wrap(accessory, false);
         }
         // 右侧原生按钮直接接收手势，正文轻点再请求同一按钮展开。
         return nsh_base::button()
+            .hover(|v| v.bg(row_hover_bg))
+            .focus_visible(|v| v.border_2().border_color(|| theme().ring))
             .accessibility_label(title.to_owned())
             .accessibility_value(Some(nsh_core::AccessibilityValue {
                 text: Some(trigger.label.into()),
                 ..Default::default()
             }))
-            .child(wrap(accessory))
+            .child(wrap(accessory, false))
             .on_press(move || {
                 if !open.get_untracked() {
                     target.command("open", nsh_core::JsonValue::Null);
@@ -1094,6 +1104,7 @@ fn choice(
             })
             .child(trigger.content)
             .into_element(),
+        true,
     );
     let mut menu = ui::dropdown_menu()
         .align(nsh_core::overlay::Align::End)

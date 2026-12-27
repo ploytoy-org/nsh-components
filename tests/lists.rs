@@ -815,6 +815,139 @@ mod gallery_test {
         app.press("text:编辑").unwrap();
         app.wait_for("text:已选 0 项").unwrap();
     }
+
+    #[test]
+    fn windows_and_linux_basic_context_menu_use_shared_menu() {
+        use nsh_core::platform::{Idiom, Os};
+        for os in [Os::Windows, Os::Linux] {
+            let mut cfg = EngineConfig::new(nsh_testing::windowed_root::<ListsPage>());
+            cfg.environment.os = os;
+            cfg.environment.idiom = Idiom::Desktop;
+            cfg.viewport = nsh_core::Size::new(px(420.), px(1800.));
+            let mut app = Headless::start(cfg).unwrap();
+            app.first_render().unwrap();
+            app.right_click("text:别名").unwrap();
+            assert!(app.menu().is_none(), "{os:?} 不应弹出系统原生菜单");
+            app.wait_for("text:清空名称").unwrap();
+            app.press("text:清空名称").unwrap();
+            app.wait_for("text:最近动作：别名 · 清空名称").unwrap();
+            app.right_click("text:主题模式").unwrap();
+            assert!(app.menu().is_none(), "{os:?} 选择行菜单应走共享菜单");
+            app.wait_for("text:复制标题").unwrap();
+            app.press("text:复制标题").unwrap();
+            app.wait_for("text:最近动作：主题模式 · 复制标题").unwrap();
+        }
+    }
+
+    #[component]
+    fn OpenedNavRow() -> impl IntoElement {
+        use super::{ListAction, ListModel, ListRow, ListSection, native_list};
+        let model = signal(
+            ListModel::default().section(
+                ListSection::new("workspace", "工作区")
+                    .row(ListRow::new("nav", "导航").navigation())
+                    .row(ListRow::new("other", "其他")),
+            ),
+        );
+        native_list(model, true, move |id, action| {
+            if action == ListAction::Open {
+                model.update(|m| m.opened = Some(id.into()));
+            }
+        })
+    }
+
+    #[test]
+    fn basic_rows_hover_and_opened_follow_tree_palette() {
+        use nsh_core::platform::{Idiom, Os};
+        let mut cfg = EngineConfig::new(nsh_testing::windowed_root::<ListsPage>());
+        cfg.environment.os = Os::Windows;
+        cfg.environment.idiom = Idiom::Desktop;
+        cfg.viewport = nsh_core::Size::new(px(420.), px(1800.));
+        let mut app = Headless::start(cfg).unwrap();
+        app.first_render().unwrap();
+        let row_backgrounds = |app: &Headless, selector: &str| {
+            let target = app.screen().layout(selector).unwrap().unwrap().bounds;
+            app.screen()
+                .layout_nodes()
+                .into_iter()
+                .filter(|n| {
+                    n.bounds.size.width >= px(200.)
+                        && n.bounds.size.height <= px(100.)
+                        && n.bounds.origin.y <= target.origin.y
+                        && n.bounds.origin.y + n.bounds.size.height
+                            >= target.origin.y + target.size.height
+                })
+                .filter_map(|n| {
+                    app.screen()
+                        .view_style(&format!("view:{}", n.id))
+                        .ok()
+                        .flatten()
+                        .and_then(|s| s.background_color)
+                })
+                .collect::<Vec<_>>()
+        };
+        // 悬停普通导航行时使用 accent 半透明底色，与 Tree 的 hover 色阶一致。
+        let nav_before = app
+            .screen()
+            .view_style("label:导航")
+            .unwrap()
+            .and_then(|s| s.background_color);
+        assert!(nav_before.is_none(), "未悬停导航行不应有背景色");
+        app.hover("text:导航").unwrap();
+        let expected_hover = app
+            .screen()
+            .view_style("label:导航")
+            .unwrap()
+            .and_then(|s| s.background_color)
+            .expect("导航行悬停后应出现背景高亮");
+        assert!(
+            (expected_hover & 0xff) < 0xff,
+            "悬停底色应为半透明 accent，实际为 #{expected_hover:08x}"
+        );
+        // 悬停取色器、Picker、开关、Wheel 和 Dropdown 行时均显示一致的悬停色。
+        for selector in [
+            "text:强调色",
+            "text:主题模式",
+            "text:自动同步",
+            "text:同步频率",
+            "text:同步操作",
+        ] {
+            let before = row_backgrounds(&app, selector);
+            assert!(
+                !before.contains(&expected_hover),
+                "{selector} 未悬停时不应已有悬停色: {before:?}"
+            );
+            app.hover(selector).unwrap();
+            let after = row_backgrounds(&app, selector);
+            assert!(
+                after.contains(&expected_hover),
+                "{selector} 悬停后缺少统一的 Tree 风格背景色: after={after:?}, expected=#{expected_hover:08x}"
+            );
+        }
+        // 打开导航行后的高亮与悬停色同属 accent 色系，且更饱和（不透明 accent）。
+        let mut opened_cfg = EngineConfig::new(nsh_testing::windowed_root::<OpenedNavRow>());
+        opened_cfg.environment.os = Os::Windows;
+        opened_cfg.environment.idiom = Idiom::Desktop;
+        let mut opened_app = Headless::start(opened_cfg).unwrap();
+        opened_app.first_render().unwrap();
+        opened_app.press("text:导航").unwrap();
+        opened_app.hover("text:其他").unwrap();
+        let opened_bg = opened_app
+            .screen()
+            .view_style("label:导航")
+            .unwrap()
+            .and_then(|s| s.background_color)
+            .expect("导航行打开后应保持高亮背景");
+        assert_eq!(
+            opened_bg & 0xffff_ff00,
+            expected_hover & 0xffff_ff00,
+            "打开高亮 #{opened_bg:08x} 应与悬停 #{expected_hover:08x} 使用同一 accent 色系"
+        );
+        assert!(
+            (opened_bg & 0xff) > (expected_hover & 0xff),
+            "打开高亮应比悬停态更深"
+        );
+    }
 }
 
 #[test]

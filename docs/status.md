@@ -1,5 +1,11 @@
 # 进度与验收
 
+## 2026-12-27 Basic NativeList 悬停按压色阶与桌面右键菜单
+
+- Basic `NativeList` 行悬停与按压色阶对齐 `nsh-ui` `Tree`：悬停统一为 `theme().accent.opacity(0.5)`，按下、轻点脉冲反馈与导航打开高亮统一为 `theme().accent`。为 Picker、Dropdown、Wheel 和 ColorPicker 行（浮窗与 Sheet）补齐悬停背景，移除带行菜单选择行标题区的实心背景遮挡。
+- `NativeList` 行右键上下文菜单在 Windows 和 Linux 上默认改用 NSH 共享 `ContextMenu`，macOS、iOS 与 Android 仍默认使用原生菜单；Gallery 在 Windows 下同步隐藏无效的「优先原生控件」选项。独立 `NativeContextMenu` 组件行为保持不变。
+- 默认 59 项、Gallery 137 项测试通过（合并后新增 2 项 Basic NativeList 悬停色阶与共享右键菜单无头测试）。示例配置、格式、`full`、示例包与严格 Clippy 检查通过。未在真实桌面窗口和移动设备上肉眼复验。
+
 ## 2026-12-27 桌面与 Web 普通导航栏
 
 - Gallery 首页、分区和普通详情页的标题栏在顶部使用页面底色，滚动后用 150 ms 过渡到主题背景色。每页独立记录滚动状态，返回时保留目录配色。NativeList、ResizablePanelGroup 等自管布局页面保留固定标题栏。

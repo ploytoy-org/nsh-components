@@ -283,8 +283,7 @@ pub(in crate::gallery) fn screens(root: nsh_core::element::NavPage) -> Vec<AnyEl
                 if cfg!(any(
                     target_os = "ios",
                     target_os = "android",
-                    target_os = "macos",
-                    target_os = "windows"
+                    target_os = "macos"
                 )) {
                     interaction.push(
                         OptionItem::new("native", "优先原生控件").checked(native_controls.get()),

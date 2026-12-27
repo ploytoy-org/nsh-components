@@ -142,7 +142,7 @@ ui::tabs()
 
 ### NativeList Basic 列表
 
-`native_list(model, true, on_action)` 使用 NSH Item 排版。Basic 列表在 iOS、Android 和 macOS 默认优先使用原生开关和选择器，移动端、macOS 和 Windows 还使用原生上下文菜单。可通过 `native_list_with_options` 传入 `NativeListOptions::default().native_controls(false)`，或在移动端、macOS 和 Windows 示例中关闭「选项 → 优先原生控件」。导航行按 `ListModel::opened` 的行 ID 保持高亮，返回时由宿主清空。
+`native_list(model, true, on_action)` 使用 NSH Item 排版。Basic 列表在 iOS、Android 和 macOS 默认优先使用原生开关、选择器和上下文菜单，Windows、Linux 及 Web 默认使用 NSH 共享菜单与控件。可通过 `native_list_with_options` 传入 `NativeListOptions::default().native_controls(false)`，或在移动端与 macOS 示例中关闭「选项 → 优先原生控件」。导航行按 `ListModel::opened` 的行 ID 保持高亮，返回时由宿主清空。
 
 Android 的 Basic 行长按菜单按整行居中，行尾选择器仍靠右展开，独立原生 Select 默认居中。系统开关默认使用胶囊样式，可用 `.android_switch_style(ui::AndroidSwitchStyle::Compact)` 切换为紧凑轨道。轨道颜色跟随滑块位置变化。
 
