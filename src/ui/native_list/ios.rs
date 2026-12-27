@@ -111,6 +111,7 @@ pub(super) fn table(
                         let kind = match r.kind {
                             ListKind::Navigation => "open",
                             ListKind::Action => "press",
+                            ListKind::Static => "static",
                             ListKind::Switch(_) => "switch",
                             ListKind::Picker(_) => "choose",
                             ListKind::Dropdown(_) => "dropdown",

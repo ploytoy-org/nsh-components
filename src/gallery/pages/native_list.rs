@@ -67,6 +67,11 @@ fn initial_list_model() -> ListModel {
                         .subtitle("编辑模式下不显示选择标记，也不会加入已选项"),
                 )
                 .row(
+                    Row::info("readonly-info", "纯展示行", "只读")
+                        .subtitle("无点击事件，不显示悬停与按压高亮")
+                        .symbol("info.circle"),
+                )
+                .row(
                     Row::new("off", "始终禁用")
                         .disabled(true)
                         .subtitle("普通和编辑模式均禁用整行"),
@@ -149,7 +154,7 @@ pub fn render() -> impl IntoElement {
 pub(in crate::gallery) fn screens(root: nsh_core::element::NavPage) -> Vec<AnyElement> {
     let model = signal(initial_list_model());
     let basic = signal(!cfg!(target_os = "ios"));
-    let native_controls = signal(true);
+    let native_override = signal(None::<bool>);
     let flush_right = signal(false);
     let reject = signal(false);
     let feedback = signal(true);
@@ -283,11 +288,11 @@ pub(in crate::gallery) fn screens(root: nsh_core::element::NavPage) -> Vec<AnyEl
                 if cfg!(any(
                     target_os = "ios",
                     target_os = "android",
-                    target_os = "macos"
+                    target_os = "macos",
+                    target_os = "windows"
                 )) {
-                    interaction.push(
-                        OptionItem::new("native", "优先原生控件").checked(native_controls.get()),
-                    );
+                    let enabled = native_override.get().unwrap_or_else(ui::prefer_native_menu);
+                    interaction.push(OptionItem::new("native", "优先原生控件").checked(enabled));
                 }
             }
             interaction.push(OptionItem::new("haptics", "行震动").checked(feedback.get()));
@@ -311,7 +316,12 @@ pub(in crate::gallery) fn screens(root: nsh_core::element::NavPage) -> Vec<AnyEl
         "plain" => model.update(|m| m.plain = !m.plain),
         "flush" => flush_right.update(|v| *v = !*v),
         "square" => model.update(|m| m.square_selection = !m.square_selection),
-        "native" => native_controls.update(|v| *v = !*v),
+        "native" => {
+            let current = native_override
+                .get_untracked()
+                .unwrap_or_else(ui::prefer_native_menu);
+            native_override.set(Some(!current));
+        }
         "haptics" => model.update(|m| {
             feedback.update(|v| *v = !*v);
             for row in m.sections.iter_mut().flat_map(|s| &mut s.rows) {
@@ -495,9 +505,8 @@ pub(in crate::gallery) fn screens(root: nsh_core::element::NavPage) -> Vec<AnyEl
         .bg(page_bg)
         .child(controls)
         .child(dynamic(move || {
-            let options = ui::NativeListOptions::default()
+            let mut options = ui::NativeListOptions::default()
                 .demo_feedback(feedback)
-                .native_controls(native_controls)
                 .separator_inset_right(move || px(if flush_right.get() { 0. } else { 16. }))
                 .delays_content_touches(delays)
                 .on_refresh(move || async move {
@@ -506,6 +515,9 @@ pub(in crate::gallery) fn screens(root: nsh_core::element::NavPage) -> Vec<AnyEl
                     refresh_count.update(|n| *n += 1);
                     last.set(format!("已刷新 {} 次", refresh_count.get_untracked()));
                 });
+            if let Some(prefer) = native_override.get() {
+                options = options.native_controls(prefer);
+            }
             ui::native_list_with_options(model, basic.get(), options, handle)
         }))
         .child(status);

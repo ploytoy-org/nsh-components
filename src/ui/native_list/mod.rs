@@ -39,6 +39,8 @@ pub enum ListAction {
 pub enum ListKind {
     #[default]
     Action,
+    /// 不可点击的纯展示行，不显示悬停/按压高亮，不触发 Press 事件。
+    Static,
     Navigation,
     Switch(bool),
     Picker(Vec<String>),
@@ -115,6 +117,25 @@ impl ListRow {
             selectable: true,
             ..Self::default()
         }
+    }
+
+    /// 创建不可点击的纯展示键值行（默认编辑模式下不可多选）。
+    pub fn info(id: impl Into<String>, title: impl Into<String>, value: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            title: title.into(),
+            value: value.into(),
+            kind: ListKind::Static,
+            selectable: false,
+            ..Self::default()
+        }
+    }
+
+    /// 将当前行设为不可点击的纯展示行（默认编辑模式下不可多选）。
+    pub fn static_row(mut self) -> Self {
+        self.kind = ListKind::Static;
+        self.selectable = false;
+        self
     }
 
     pub fn navigation(mut self) -> Self {
@@ -464,8 +485,8 @@ impl NativeListOptions {
         self
     }
 
-    /// Basic 列表在 iOS 和 Android 默认优先使用原生开关、选择器和上下文菜单。
-    /// 设为 false 使用 NSH 开关与菜单，不改变 UIKit 列表及独立的取色方式。
+    /// Basic 列表默认在支持原生控件的平台优先使用原生开关，菜单类控件遵循全局 `ui::menu_defaults()`。
+    /// 设为 `true` / `false` 可单列表覆盖开关、选择器和上下文菜单的原生偏好，不改变 UIKit 列表及独立的取色方式。
     pub fn native_controls(mut self, enabled: impl IntoReactive<bool>) -> Self {
         self.native_controls = Some(enabled.into_reactive());
         self

@@ -2,7 +2,7 @@
 
 typedef void (*NSHListEmit)(void *, const uint8_t *, size_t);
 static BOOL NSHListCanHighlight(NSDictionary *row) {
-    return row && ![row[@"disabled"] boolValue] && ![@[@"choose",@"dropdown",@"input",@"area"] containsObject:row[@"kind"]];
+    return row && ![row[@"disabled"] boolValue] && ![@[@"static",@"choose",@"dropdown",@"input",@"area"] containsObject:row[@"kind"]];
 }
 
 @interface NSHListCell : UICollectionViewListCell

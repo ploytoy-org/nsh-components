@@ -11,9 +11,10 @@ pub struct DropdownProps {
     pub label: Prop<SharedString>,
     #[prop(default)]
     pub items: Prop<Vec<DropdownItem>>,
-    /// iOS、Android、macOS 和 Windows 默认使用系统菜单，其他平台使用 Basic。
-    #[prop(default = true)]
-    pub native: Prop<bool>,
+    /// 是否使用系统菜单。省略时遵循全局 `ui::menu_defaults()`；
+    /// 显式传入 `true` / `false` 可单组件覆盖。
+    #[prop(default)]
+    pub native: Prop<Option<bool>>,
     /// 使用主色文字与双箭头，和菜单的渲染方式独立。
     #[prop(default)]
     pub native_trigger: Prop<bool>,
@@ -169,6 +170,7 @@ pub fn Dropdown(props: DropdownProps, cx: Scope<DropdownEvent>) -> impl IntoElem
     });
     dynamic(move || {
         let minimal = props.native_trigger.get();
+        let use_native = props.native.get().unwrap_or_else(ui::prefer_native_menu);
         let trigger = view()
             .opacity(move || {
                 if disabled.get() {
@@ -201,6 +203,10 @@ pub fn Dropdown(props: DropdownProps, cx: Scope<DropdownEvent>) -> impl IntoElem
                             .border_color(|| theme().input)
                             .bg(|| theme().background)
                             .text_color(|| theme().foreground)
+                            .when(!disabled.get(), |v| {
+                                v.hover(|s| s.bg(|| theme().accent.opacity(0.5)))
+                                    .active(|s| s.bg(|| theme().accent))
+                            })
                     })
                     .child(
                         text(move || label.get())
@@ -231,7 +237,7 @@ pub fn Dropdown(props: DropdownProps, cx: Scope<DropdownEvent>) -> impl IntoElem
         if disabled.get() {
             return trigger.disabled(true).into_element();
         }
-        if props.native.get() && nsh_core::element::os() == nsh_core::platform::Os::Windows {
+        if use_native && nsh_core::element::os() == nsh_core::platform::Os::Windows {
             let anchor = element_ref();
             #[cfg(target_os = "windows")]
             let align = props.align;
@@ -274,7 +280,7 @@ pub fn Dropdown(props: DropdownProps, cx: Scope<DropdownEvent>) -> impl IntoElem
                 .into_element();
         }
         #[cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))]
-        if props.native.get() && ui::system_controls::available() {
+        if use_native && ui::system_controls::available() {
             return menu_anchor(
                 trigger,
                 open,

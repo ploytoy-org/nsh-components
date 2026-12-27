@@ -33,7 +33,17 @@ impl SelectMode {
     pub fn resolved(self) -> Self {
         match self {
             Self::Sheet | Self::CustomSheet => self,
-            Self::Auto | Self::Dropdown
+            Self::Auto
+                if crate::ui::prefer_native_menu()
+                    && cfg!(any(
+                        target_os = "ios",
+                        target_os = "android",
+                        target_os = "macos"
+                    )) =>
+            {
+                Self::Dropdown
+            }
+            Self::Dropdown
                 if cfg!(any(
                     target_os = "ios",
                     target_os = "android",
@@ -405,8 +415,19 @@ impl NativeSelect {
             if data.native_trigger {
                 select = select.variant(nsh_ui::InputVariant::Unstyled);
             } else {
-                // 上游输入框在深色下使用半透明填充，普通触发器统一跟随页面背景令牌。
-                select = select.trigger_style(|s| s.bg(theme().background));
+                // 上游输入框在深色下使用半透明填充，普通触发器通过响应式类跟随页面背景并补齐悬停/按压反馈。
+                select = select.trigger_class(move || {
+                    let pick = |c: AdaptiveColor| if dark() { c.dark } else { c.light }.to_hex();
+                    let bg = pick(theme().background);
+                    let hover = pick(theme().accent.opacity(0.5));
+                    let active = pick(theme().accent);
+                    Some(
+                        format!(
+                            "bg-[{bg}] enabled:hover:bg-[{hover}] enabled:active:bg-[{active}]"
+                        )
+                        .into(),
+                    )
+                });
             }
             if !data.swatches.is_empty() {
                 select = select
@@ -492,6 +513,10 @@ impl NativeSelect {
                         .border_color(|| theme().input)
                         .bg(|| theme().background)
                         .text_color(|| theme().foreground)
+                        .when(!disabled, |v| {
+                            v.hover(|s| s.bg(|| theme().accent.opacity(0.5)))
+                                .active(|s| s.bg(|| theme().accent))
+                        })
                 })
                 .focus_visible(|s| s.border_color(|| theme().ring))
                 .when(!data.swatches.is_empty(), |v| {

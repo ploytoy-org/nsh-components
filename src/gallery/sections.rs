@@ -1,9 +1,12 @@
 //! 对标 `rn-ui-kit` 的调试分区页面：`组件总览`、`关于` 与 `主题切换`。
 
-use super::{SharedThemeState, catalog, detail_scroll, is_fill_page, page_bg, pages};
+use super::{
+    Header, SharedThemeState, catalog, detail_scroll, gallery_nav_header, is_fill_page, page_bg,
+    pages,
+};
 use crate::{
     theme::{self, theme},
-    ui::{ListAction, ListModel, ListRow, ListSection},
+    ui::{self, ListAction, ListModel, ListRow, ListSection, MenuPlatformDefaults, MenuStyle},
 };
 use nsh_core::{
     element::{idiom, os, os_version, platform_name, set_color_scheme},
@@ -99,8 +102,11 @@ pub(super) fn load_and_apply_saved_theme(base: &theme::Tokens) -> (String, u32, 
     (accent, custom_hex, radius, appearance)
 }
 
-/// 普通导航和嵌套 Sheet 共用同一份主题状态。
-pub(super) fn theme_page(state: SharedThemeState) -> impl IntoElement {
+/// 普通导航和嵌套 Sheet 共用同一份主题状态，并在「主题切换」下提供「菜单弹出方式」二级配置页。
+pub(super) fn theme_screens(
+    root: nsh_core::element::NavPage,
+    state: SharedThemeState,
+) -> Vec<AnyElement> {
     let SharedThemeState {
         accent_mode,
         custom_hex,
@@ -109,6 +115,7 @@ pub(super) fn theme_page(state: SharedThemeState) -> impl IntoElement {
         base_tokens,
         persist,
     } = state;
+    let menu_settings_open = signal(false);
     let build = move || {
         build_theme_model(
             &accent_mode.get(),
@@ -116,6 +123,8 @@ pub(super) fn theme_page(state: SharedThemeState) -> impl IntoElement {
             &radius_mode.get(),
             &appearance_mode.get(),
             (os() == Os::Windows).then(theme::animations_enabled),
+            ui::prefer_native_menu(),
+            menu_settings_open.get(),
         )
     };
     let model = signal(untracked(build));
@@ -145,6 +154,10 @@ pub(super) fn theme_page(state: SharedThemeState) -> impl IntoElement {
                 }
                 return;
             }
+            ("menu-defaults", ListAction::Open) => {
+                menu_settings_open.set(true);
+                return;
+            }
             _ => return,
         }
         let accent = accent_mode.get_untracked();
@@ -156,6 +169,128 @@ pub(super) fn theme_page(state: SharedThemeState) -> impl IntoElement {
         if persist {
             save_theme(&accent, hex, &radius, &appearance_mode.get_untracked());
         }
+    };
+
+    let close_menu_settings = move || menu_settings_open.set(false);
+    let root_screen = root
+        .child(
+            view()
+                .flex_1()
+                .bg(page_bg)
+                .child(super::navigation_list(model, on_action)),
+        )
+        .into_element();
+    let menu_screen = when(menu_settings_open, move || {
+        let page_title = "菜单弹出方式";
+        let shared_header = super::uses_shared_header();
+        if shared_header {
+            provide_context(ui::SheetHeaderScroll(signal(false)));
+        }
+        Header::Inline
+            .page()
+            .key("theme-menu-defaults")
+            .title(page_title)
+            .on_dismiss(close_menu_settings)
+            .child(ui::sheet_page_back().on_back(close_menu_settings))
+            .header(gallery_nav_header(
+                page_title,
+                Some(close_menu_settings),
+                None,
+            ))
+            .child(menu_defaults_page())
+    })
+    .into_element();
+
+    vec![root_screen, menu_screen]
+}
+
+fn menu_defaults_page() -> impl IntoElement {
+    let build = move || {
+        let defaults = ui::menu_defaults();
+        let current_os = os();
+        let current_mode = if defaults.for_os(current_os).is_native() {
+            "优先原生"
+        } else {
+            "NSH 共享"
+        };
+        let row = |id: &str, title: &str, subtitle: &str, os_item: Os| {
+            let mut r = ListRow::new(id, title).switch(defaults.for_os(os_item).is_native());
+            if !subtitle.is_empty() {
+                r = r.subtitle(subtitle);
+            }
+            r
+        };
+        ListModel::default()
+            .section(
+                ListSection::new("current-env", "当前运行环境")
+                    .row(ListRow::info("current-os", "当前平台", platform_name()))
+                    .row(ListRow::info("current-mode", "全局菜单偏好", current_mode)),
+            )
+            .section(
+                ListSection::new("platform-menu-defaults", "各平台默认优先使用原生菜单")
+                    .footer(
+                        "开启时优先使用平台原生菜单与上下文菜单，关闭时使用 NSH 共享菜单。单组件显式配置仍可覆盖全局设置。",
+                    )
+                    .row(row("ios", "iOS", "默认开启（UIKit 系统菜单）", Os::Ios))
+                    .row(row(
+                        "android",
+                        "Android",
+                        "默认开启（原生 PopupWindow）",
+                        Os::Android,
+                    ))
+                    .row(row(
+                        "macos",
+                        "macOS",
+                        "默认开启（AppKit NSMenu）",
+                        Os::MacOs,
+                    ))
+                    .row(row(
+                        "windows",
+                        "Windows",
+                        "默认关闭（开启后使用 Win32 系统菜单）",
+                        Os::Windows,
+                    ))
+                    .row(row(
+                        "linux",
+                        "Linux",
+                        "默认关闭（当前无原生实现，开启后回退共享菜单）",
+                        Os::Linux,
+                    ))
+                    .row(row(
+                        "web",
+                        "Web",
+                        "默认关闭（当前无原生实现，开启后回退共享菜单）",
+                        Os::Web,
+                    )),
+            )
+            .section(
+                ListSection::new("reset-menu-defaults", "")
+                    .row(ListRow::new("reset", "恢复默认设置")),
+            )
+    };
+    let model = signal(untracked(build));
+    effect(move || model.set(build()));
+
+    let on_action = move |id: &str, action: ListAction| match (id, action) {
+        ("reset", ListAction::Press) => ui::set_menu_defaults(MenuPlatformDefaults::default()),
+        (platform, ListAction::Switch(enabled)) => {
+            let style = if enabled {
+                MenuStyle::Native
+            } else {
+                MenuStyle::Shared
+            };
+            let target = match platform {
+                "ios" => Os::Ios,
+                "android" => Os::Android,
+                "macos" => Os::MacOs,
+                "windows" => Os::Windows,
+                "linux" => Os::Linux,
+                "web" => Os::Web,
+                _ => return,
+            };
+            ui::set_platform_menu_style(target, style);
+        }
+        _ => {}
     };
 
     view()
@@ -170,6 +305,8 @@ fn build_theme_model(
     radius: &str,
     scheme: &str,
     animations: Option<bool>,
+    prefer_native_menu: bool,
+    menu_settings_open: bool,
 ) -> ListModel {
     let mut presets: Vec<&str> = Vec::with_capacity(theme::PRESETS.len() + 1);
     presets.extend(theme::PRESETS.iter().map(|(name, _)| *name));
@@ -217,7 +354,26 @@ fn build_theme_model(
                 .switch(enabled),
         );
     }
-    ListModel::default().section(theme_section)
+
+    let menu_section = ListSection::new("menu-behavior", "组件行为").row(
+        ListRow::new("menu-defaults", "菜单弹出方式")
+            .subtitle("按平台配置默认使用原生或共享菜单")
+            .symbol("slider.horizontal.3")
+            .value(if prefer_native_menu {
+                "原生"
+            } else {
+                "共享"
+            })
+            .navigation(),
+    );
+
+    let mut model = ListModel::default()
+        .section(theme_section)
+        .section(menu_section);
+    if menu_settings_open {
+        model.opened = Some("menu-defaults".into());
+    }
+    model
 }
 
 /// 关于页面（对标 `rn-ui-kit` 的 AboutDebugPage）。
@@ -239,49 +395,17 @@ pub(super) fn about_page() -> impl IntoElement {
         ListModel::default()
             .section(
                 ListSection::new("about", "关于")
-                    .row(
-                        ListRow::new("ui", "UI 库")
-                            .symbol("cube.box")
-                            .value("nsh-components"),
-                    )
-                    .row(
-                        ListRow::new("ver", "版本")
-                            .symbol("tag")
-                            .value(env!("CARGO_PKG_VERSION")),
-                    )
-                    .row(
-                        ListRow::new("base", "样式底座")
-                            .symbol("paintbrush")
-                            .value("nsh-ui"),
-                    )
-                    .row(
-                        ListRow::new("nsh", "底层框架")
-                            .symbol("cpu")
-                            .value("NSH 0.11.1"),
-                    ),
+                    .row(ListRow::info("ui", "UI 库", "nsh-components").symbol("cube.box"))
+                    .row(ListRow::info("ver", "版本", env!("CARGO_PKG_VERSION")).symbol("tag"))
+                    .row(ListRow::info("base", "样式底座", "nsh-ui").symbol("paintbrush"))
+                    .row(ListRow::info("nsh", "底层框架", "NSH 0.11.1").symbol("cpu")),
             )
             .section(
                 ListSection::new("env", "运行环境")
-                    .row(
-                        ListRow::new("platform", "平台")
-                            .symbol("iphone")
-                            .value(platform_name()),
-                    )
-                    .row(
-                        ListRow::new("os-ver", "系统版本")
-                            .symbol("info.circle")
-                            .value(version_text),
-                    )
-                    .row(
-                        ListRow::new("idiom", "设备形态")
-                            .symbol("ipad.and.iphone")
-                            .value(idiom_text),
-                    )
-                    .row(
-                        ListRow::new("mode", "构建模式")
-                            .symbol("hammer")
-                            .value(build_mode),
-                    ),
+                    .row(ListRow::info("platform", "平台", platform_name()).symbol("iphone"))
+                    .row(ListRow::info("os-ver", "系统版本", version_text).symbol("info.circle"))
+                    .row(ListRow::info("idiom", "设备形态", idiom_text).symbol("ipad.and.iphone"))
+                    .row(ListRow::info("mode", "构建模式", build_mode).symbol("hammer")),
             ),
     );
 

@@ -997,7 +997,66 @@ mod gallery_test {
                 "{selector} 悬停不透明度应接近 0.75，实际为 {hovered}"
             );
         }
+        // 纯展示行（ListKind::Static）不应包裹可点击按钮，也不显示悬停背景。
+        let before_static = row_backgrounds(&app, "text:纯展示行");
+        app.hover("text:纯展示行").unwrap();
+        let after_static = row_backgrounds(&app, "text:纯展示行");
+        assert_eq!(after_static, before_static, "纯展示行悬停不应出现高亮背景");
+        assert!(
+            !after_static.contains(&expected_hover),
+            "纯展示行不应包含悬停高亮色"
+        );
     }
+
+    #[test]
+    fn gallery_about_rows_are_static_and_theme_menu_settings_page_works() {
+        use nsh_core::platform::{Idiom, Os};
+        let mut cfg = EngineConfig::new(nsh_testing::windowed_root::<GalleryHome>());
+        cfg.environment.os = Os::Windows;
+        cfg.environment.idiom = Idiom::Desktop;
+        cfg.viewport = nsh_core::Size::new(px(460.), px(900.));
+        let mut app = Headless::start(cfg).unwrap();
+        app.first_render().unwrap();
+        // 「关于」页纯展示行不应响应点击。
+        app.press("text:关于").unwrap();
+        app.wait_for("text:UI 库").unwrap();
+        assert!(
+            app.screen().press_target("text:UI 库").unwrap().is_none(),
+            "关于页纯展示行不应存在点击目标"
+        );
+        app.press("text:返回").unwrap();
+        app.wait_for("text:主题切换").unwrap();
+        // 「主题切换 → 菜单弹出方式」应包含 6 个平台开关并可切换全局偏好。
+        app.press("text:主题切换").unwrap();
+        app.wait_for("text:菜单弹出方式").unwrap();
+        app.press("text:菜单弹出方式").unwrap();
+        for label in ["iOS", "Android", "macOS", "Windows", "Linux", "Web"] {
+            app.wait_for(&format!("text:{label}")).unwrap();
+        }
+        assert!(app.shows("NSH 共享"));
+        app.press("text:Windows").unwrap();
+        app.wait_for("text:优先原生").unwrap();
+        app.press("text:恢复默认设置").unwrap();
+        app.wait_for("text:NSH 共享").unwrap();
+    }
+}
+
+#[test]
+fn static_row_disables_press_and_default_selection() {
+    let info = ListRow::info("ver", "版本", "0.1.0");
+    assert_eq!(info.kind, ListKind::Static);
+    assert!(!info.selectable);
+    let flagged = ListRow::new("env", "环境").value("prod").static_row();
+    assert_eq!(flagged.kind, ListKind::Static);
+    assert!(!flagged.selectable);
+    let model = ListModel::default().section(
+        ListSection::new("about", "关于")
+            .row(info)
+            .row(flagged.menu(&["复制"])),
+    );
+    assert_eq!(model.press("ver"), None);
+    assert!(!model.accepts("ver", &ListAction::Press));
+    assert!(model.accepts("env", &ListAction::Menu("复制".into())));
 }
 
 #[test]

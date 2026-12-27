@@ -303,36 +303,150 @@ fn mount_context_page(os: Os) -> Headless {
 
 #[test]
 fn desktop_context_menu_cancel_submenu_and_controlled_check() {
-    for os in [Os::MacOs, Os::Windows] {
-        let mut app = mount_context_page(os);
-        app.right_click("id:native-touch").unwrap();
-        let menu = app.menu().unwrap();
-        assert_eq!(menu[1].label, "移动到 > 归档");
-        assert!(menu[2].disabled);
-        assert_eq!(menu[3].checked, Some(true));
-        app.close_menu().unwrap();
-        assert!(app.shows("最近动作：尚未选择 · 详细信息：显示"));
-        app.right_click("id:native-touch").unwrap();
-        app.choose_menu_item("显示详细信息").unwrap();
-        app.right_click("id:native-touch").unwrap();
-        assert_eq!(app.menu().unwrap()[3].checked, Some(false));
-        app.choose_menu_item("移动到 > 归档").unwrap();
-        app.wait_for("最近动作：归档 · 详细信息：隐藏").unwrap();
-    }
+    let mut app = mount_context_page(Os::MacOs);
+    app.right_click("id:native-touch").unwrap();
+    let menu = app.menu().unwrap();
+    assert_eq!(menu[1].label, "移动到 > 归档");
+    assert!(menu[2].disabled);
+    assert_eq!(menu[3].checked, Some(true));
+    app.close_menu().unwrap();
+    assert!(app.shows("最近动作：尚未选择 · 详细信息：显示"));
+    app.right_click("id:native-touch").unwrap();
+    app.choose_menu_item("显示详细信息").unwrap();
+    app.right_click("id:native-touch").unwrap();
+    assert_eq!(app.menu().unwrap()[3].checked, Some(false));
+    app.choose_menu_item("移动到 > 归档").unwrap();
+    app.wait_for("最近动作：归档 · 详细信息：隐藏").unwrap();
 }
 
 #[test]
 fn context_menu_falls_back_to_right_click_or_touch_hold() {
-    for os in [Os::Linux, Os::Ios, Os::Android] {
+    for os in [Os::Windows, Os::Linux, Os::Ios, Os::Android] {
         let mut app = mount_context_page(os);
         if os.is_desktop() {
             app.right_click("id:native-touch").unwrap();
         } else {
             app.long_press("id:native-touch").unwrap();
         }
-        assert!(app.menu().is_none());
+        assert!(app.menu().is_none(), "{os:?} 默认应使用共享上下文菜单");
         app.wait_for("重命名").unwrap();
         app.press("重命名").unwrap();
         app.wait_for("最近动作：重命名 · 详细信息：显示").unwrap();
     }
+}
+
+#[component]
+fn GlobalMenuProbe() -> impl IntoElement {
+    use nsh_components::ui::{DropdownItem, MenuStyle, dropdown, native_context_menu};
+    let last = signal(SharedString::from("无"));
+    view()
+        .gap_3()
+        .child(
+            view()
+                .on_press(|| nsh_components::ui::set_menu_style(MenuStyle::Native))
+                .child(text("切为全局原生")),
+        )
+        .child(
+            view()
+                .on_press(|| nsh_components::ui::set_menu_style(MenuStyle::Shared))
+                .child(text("切为全局共享")),
+        )
+        .child(
+            dropdown()
+                .label("默认菜单")
+                .items(vec![DropdownItem::new("open", "打开项目")])
+                .on_select(move |id: &SharedString| last.set(id.clone())),
+        )
+        .child(
+            native_context_menu()
+                .trigger(view().test_id("ctx-area").p_4().child(text("右键区域")))
+                .items(vec![DropdownItem::new("rename", "重命名项")])
+                .on_select(move |id: &SharedString| last.set(id.clone())),
+        )
+        .child(text(move || format!("结果:{}", last.get())))
+}
+
+#[test]
+fn global_menu_defaults_override_windows_and_macos_reactively() {
+    // Windows 默认走共享菜单，全局切为 Native 后实时切回系统菜单。
+    let mut cfg = EngineConfig::new(nsh_testing::windowed_root::<GlobalMenuProbe>());
+    cfg.environment.os = Os::Windows;
+    cfg.environment.idiom = Idiom::Desktop;
+    let mut app = Headless::start(cfg).unwrap();
+    app.first_render().unwrap();
+    app.press("text:默认菜单").unwrap();
+    assert!(app.menu().is_none());
+    app.wait_for("text:打开项目").unwrap();
+    app.press("text:打开项目").unwrap();
+    app.wait_for("结果:open").unwrap();
+
+    app.press("text:切为全局原生").unwrap();
+    app.press("text:默认菜单").unwrap();
+    assert!(app.menu().is_some(), "Windows 切为全局原生后应弹出系统菜单");
+    app.choose_menu_item("打开项目").unwrap();
+    app.right_click("id:ctx-area").unwrap();
+    assert!(
+        app.menu().is_some(),
+        "Windows 切为全局原生后上下文菜单应弹出系统菜单"
+    );
+    app.choose_menu_item("重命名项").unwrap();
+    app.wait_for("结果:rename").unwrap();
+
+    // macOS 默认走系统菜单，全局切为 Shared 后实时回退共享菜单。
+    let mut mac_cfg = EngineConfig::new(nsh_testing::windowed_root::<GlobalMenuProbe>());
+    mac_cfg.environment.os = Os::MacOs;
+    mac_cfg.environment.idiom = Idiom::Desktop;
+    let mut mac = Headless::start(mac_cfg).unwrap();
+    mac.first_render().unwrap();
+    mac.right_click("id:ctx-area").unwrap();
+    assert!(mac.menu().is_some(), "macOS 默认应弹出系统上下文菜单");
+    mac.close_menu().unwrap();
+    mac.press("text:切为全局共享").unwrap();
+    mac.right_click("id:ctx-area").unwrap();
+    assert!(mac.menu().is_none(), "macOS 切为全局共享后应使用共享菜单");
+    mac.wait_for("text:重命名项").unwrap();
+    mac.press("text:重命名项").unwrap();
+    mac.wait_for("结果:rename").unwrap();
+}
+
+#[test]
+fn ordinary_dropdown_trigger_highlights_on_hover() {
+    let mut cfg = EngineConfig::new(nsh_testing::windowed_root::<GlobalMenuProbe>());
+    cfg.environment.os = Os::Windows;
+    cfg.environment.idiom = Idiom::Desktop;
+    let mut app = Headless::start(cfg).unwrap();
+    app.first_render().unwrap();
+    let trigger_bg = |app: &Headless| {
+        let target = app
+            .screen()
+            .layout("text:默认菜单")
+            .unwrap()
+            .unwrap()
+            .bounds;
+        app.screen()
+            .layout_nodes()
+            .into_iter()
+            .filter(|n| {
+                n.bounds.size.height >= px(36.)
+                    && n.bounds.size.height <= px(60.)
+                    && n.bounds.origin.x <= target.origin.x
+                    && n.bounds.origin.y <= target.origin.y
+                    && n.bounds.origin.x + n.bounds.size.width
+                        >= target.origin.x + target.size.width
+                    && n.bounds.origin.y + n.bounds.size.height
+                        >= target.origin.y + target.size.height
+            })
+            .filter_map(|n| {
+                app.screen()
+                    .view_style(&format!("view:{}", n.id))
+                    .ok()
+                    .flatten()
+                    .and_then(|s| s.background_color)
+            })
+            .collect::<Vec<_>>()
+    };
+    let before = trigger_bg(&app);
+    app.hover("text:默认菜单").unwrap();
+    let after = trigger_bg(&app);
+    assert_ne!(after, before, "Dropdown 普通触发器悬停后应出现背景变化");
 }

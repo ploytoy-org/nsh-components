@@ -370,3 +370,54 @@ fn native_trigger_dims_on_hover() {
         );
     }
 }
+
+#[test]
+fn ordinary_select_triggers_highlight_on_hover() {
+    #[component]
+    fn OrdinaryTriggers() -> impl IntoElement {
+        view()
+            .gap_4()
+            .child(
+                ui::native_select(vec![SelectItem::new("ocean", "海洋蓝")])
+                    .mode(Mode::Sheet)
+                    .bind(|| Some("ocean".into()), |_| {}),
+            )
+            .child(
+                ui::native_select(vec![SelectItem::new("forest", "森林绿")])
+                    .mode(Mode::Basic)
+                    .bind(|| Some("forest".into()), |_| {}),
+            )
+    }
+    let mut cfg = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<OrdinaryTriggers>());
+    cfg.environment.os = Os::Windows;
+    cfg.environment.idiom = nsh_core::platform::Idiom::Desktop;
+    let mut app = nsh_testing::Headless::start(cfg).unwrap();
+    app.first_render().unwrap();
+    let trigger_bg = |app: &nsh_testing::Headless, selector: &str| {
+        let target = app.screen().layout(selector).unwrap().unwrap().bounds;
+        app.screen()
+            .layout_nodes()
+            .into_iter()
+            .filter(|n| {
+                n.bounds.size.height >= px(30.)
+                    && n.bounds.size.height <= px(60.)
+                    && n.bounds.origin.y <= target.origin.y
+                    && n.bounds.origin.y + n.bounds.size.height
+                        >= target.origin.y + target.size.height
+            })
+            .filter_map(|n| {
+                app.screen()
+                    .view_style(&format!("view:{}", n.id))
+                    .ok()
+                    .flatten()
+                    .and_then(|s| s.background_color)
+            })
+            .collect::<Vec<_>>()
+    };
+    for selector in ["text:海洋蓝", "text:森林绿"] {
+        let before = trigger_bg(&app, selector);
+        app.hover(selector).unwrap();
+        let after = trigger_bg(&app, selector);
+        assert_ne!(after, before, "{selector} 普通触发器悬停后应出现背景高亮");
+    }
+}

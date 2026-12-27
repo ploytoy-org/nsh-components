@@ -14,9 +14,10 @@ pub struct NativeContextMenuProps {
     pub trigger: Prop<Option<Slot>>,
     #[prop(default)]
     pub items: Prop<Vec<DropdownItem>>,
-    /// macOS、Windows 默认使用系统菜单。关闭后使用共享 ContextMenu。
-    #[prop(default = true)]
-    pub native: Prop<bool>,
+    /// 是否使用系统菜单。省略时遵循全局 `ui::menu_defaults()`；
+    /// 显式传入 `true` / `false` 可单组件覆盖。
+    #[prop(default)]
+    pub native: Prop<Option<bool>>,
     #[prop(default)]
     pub disabled: Prop<bool>,
 }
@@ -85,7 +86,8 @@ pub fn NativeContextMenu(
         }
     };
     dynamic(move || {
-        if props.native.get() && matches!(nsh_core::element::os(), Os::MacOs | Os::Windows) {
+        let use_native = props.native.get().unwrap_or_else(ui::prefer_native_menu);
+        if use_native && matches!(nsh_core::element::os(), Os::MacOs | Os::Windows) {
             return props
                 .trigger
                 .place(move |trigger| {

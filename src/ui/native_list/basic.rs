@@ -34,14 +34,19 @@ pub(super) fn body(
     dynamic(move || {
         provide_context(feedback);
         let m = structure.get();
-        let prefer_native = native_controls.as_ref().is_none_or(Reactive::get);
-        let native = prefer_native && ui::system_controls::available();
-        let system_menu = prefer_native
+        let prefer_native_controls = native_controls.as_ref().is_none_or(Reactive::get);
+        let prefer_native_menu = native_controls
+            .as_ref()
+            .map_or_else(ui::prefer_native_menu, Reactive::get);
+        let native_switch = prefer_native_controls && ui::system_controls::available();
+        let native_menu = prefer_native_menu && ui::system_controls::available();
+        let system_menu = prefer_native_menu
             && matches!(
                 nsh_core::element::os(),
                 nsh_core::platform::Os::Ios
                     | nsh_core::platform::Os::Android
                     | nsh_core::platform::Os::MacOs
+                    | nsh_core::platform::Os::Windows
             );
         let mut body = view()
             .pb_safe_area_plus(px(24.))
@@ -53,7 +58,7 @@ pub(super) fn body(
                 .text_color(|| theme().card_foreground)
                 .when(!m.plain, |v| v.rounded(|| theme().radius).overflow_hidden());
             if !s.title.is_empty() || s.header_menu.is_some() {
-                body = body.child(header(s, m.disabled || m.editing, native, send));
+                body = body.child(header(s, m.disabled || m.editing, native_menu, send));
             } else {
                 card = card.mt_4();
             }
@@ -127,8 +132,11 @@ pub(super) fn body(
                     model,
                     &m,
                     r,
-                    native,
-                    show_icons,
+                    RowRenderFlags {
+                        native_switch,
+                        native_menu,
+                        show_icons,
+                    },
                     menu.filter(|_| label_menu),
                     send,
                 );
@@ -287,9 +295,13 @@ fn context_menu(
                 .iter()
                 .map(|action| nsh_base::MenuButtonItem::new(action.clone(), action.clone()))
                 .collect::<Vec<_>>();
-            if nsh_core::element::os() == nsh_core::platform::Os::MacOs {
+            if matches!(
+                nsh_core::element::os(),
+                nsh_core::platform::Os::MacOs | nsh_core::platform::Os::Windows
+            ) {
                 return ui::native_context_menu()
                     .trigger(content)
+                    .native(true)
                     .items(items)
                     .on_select(move |id: &SharedString| {
                         send(&key, ListAction::Menu(id.to_string()))
@@ -316,15 +328,28 @@ fn context_menu(
     }
 }
 
+#[derive(Clone, Copy)]
+struct RowRenderFlags {
+    native_switch: bool,
+    native_menu: bool,
+    show_icons: bool,
+}
+
 fn row(
     model: Signal<ListModel>,
     m: &ListModel,
     r: &ListRow,
-    native: bool,
-    show_icons: bool,
+    flags: RowRenderFlags,
     label_menu: Option<RowMenu<'_>>,
     send: impl Fn(&str, ListAction) + Copy + 'static,
 ) -> AnyElement {
+    let RowRenderFlags {
+        native_switch,
+        native_menu,
+        show_icons,
+    } = flags;
+    #[cfg(not(any(target_os = "ios", target_os = "android", target_os = "macos")))]
+    let _ = native_switch;
     let feedback = use_context::<RowFeedback>().unwrap_or_default();
     let disabled = m.disabled || r.disabled || (m.editing && !r.selectable);
     let mut label = ui::item_content().gap(px(3.)).child(
@@ -450,7 +475,7 @@ fn row(
                     })
                 };
                 #[cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))]
-                if native {
+                if native_switch {
                     row = row.child(ui::system_controls::switch_control(
                         &r.title,
                         checked,
@@ -542,7 +567,7 @@ fn row(
                 };
             }
             ListKind::Picker(items) | ListKind::Dropdown(items) | ListKind::Wheel(items) => {
-                return choice_row(row, r, items, disabled, native, send);
+                return choice_row(row, r, items, disabled, native_menu, send);
             }
             _ => {
                 if !r.value.is_empty() {
@@ -699,7 +724,7 @@ fn row(
                 items,
                 None,
                 "更多操作",
-                native,
+                native_menu,
                 ui::SelectMode::Auto,
                 move |v| send(&key, ListAction::Dropdown(v)),
             )

@@ -1,11 +1,12 @@
 # 进度与验收
 
-## 2026-12-27 Basic NativeList 悬停按压色阶与桌面右键菜单
+## 2026-12-27 Basic NativeList 悬停按压色阶、纯展示行与全局菜单默认偏好
 
 - Basic `NativeList` 行悬停与按压色阶对齐 `nsh-ui` `Tree`：悬停统一为 `theme().accent.opacity(0.5)`，按下、轻点脉冲反馈与导航打开高亮统一为 `theme().accent`。为 Picker、Dropdown、Wheel 和 ColorPicker 行（浮窗与 Sheet）补齐悬停背景，移除带行菜单选择行标题区的实心背景遮挡，并将 ColorPicker 与 Wheel 行的轻点脉冲背景层置于行内容之前。
-- `NativeList` 分组标题/尾部菜单、`Dropdown::native_trigger(true)` 与 `NativeSelect::native_trigger(true)`（含 `Basic` 与 `Sheet` 等模式）统一增加悬停 `0.75`、按下 `0.5` 的透明度反馈，保留展开 `0.6` 与禁用态不透明度。
-- `NativeList` 行右键上下文菜单在 Windows 和 Linux 上默认改用 NSH 共享 `ContextMenu`，macOS、iOS 与 Android 仍默认使用原生菜单；Gallery 在 Windows 下同步隐藏无效的「优先原生控件」选项。独立 `NativeContextMenu` 组件行为保持不变。
-- 默认 60 项、Gallery 138 项测试范围中相关套组（`lists` 25/25、`menus` 13/13、`selection` 11/11）全部通过。格式与严格 Clippy 检查通过。未在真实桌面窗口和移动设备上肉眼复验最新透明度变化。
+- 新增不可点击的纯展示行 `ListKind::Static`（`ListRow::info(...)` / `.static_row()`），Basic 列表不包裹按钮且无悬停高亮，iOS `table.m` 同步禁止高亮；Gallery「关于」页与 `NativeList` 示例已接入。
+- `NativeList` 分组标题/尾部菜单、`Dropdown::native_trigger(true)` 与 `NativeSelect::native_trigger(true)` 统一增加悬停 `0.75`、按下 `0.5` 透明度反馈；`Dropdown` 与 `NativeSelect`（含 `Basic` 与 `Sheet` 等模式）的普通触发器补齐悬停 `accent.opacity(0.5)` 与按下 `accent` 背景反馈。
+- 新增全局可配置的各平台菜单默认偏好 API（`ui::MenuStyle`、`ui::MenuPlatformDefaults`、`ui::menu_defaults`、`ui::prefer_native_menu`、`ui::set_menu_defaults`、`ui::set_menu_style`、`ui::set_platform_menu_style`）：默认 iOS / Android / macOS 为 `Native`，Windows / Linux / Web 为 `Shared`。`Dropdown`、`NativeContextMenu`、`NativeSelect`（`Auto`）与 `NativeList` 统一接入且保留单组件覆盖能力。Gallery「主题切换 → 菜单弹出方式」提供 6 平台独立开关与恢复默认操作。
+- 默认 63 项、Gallery 144 项测试全部通过，示例配置、格式、`full`、示例包与严格 Clippy 检查通过。未在真实桌面窗口和移动设备上肉眼复验。
 
 ## 2026-12-27 桌面与 Web 普通导航栏
 

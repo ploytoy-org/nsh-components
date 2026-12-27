@@ -277,7 +277,7 @@ fn build_catalog_model() -> ListModel {
 }
 
 // 桌面与 Web 使用自绘标题栏，Android 由原生导航栏响应滚动。
-fn uses_shared_header() -> bool {
+pub(super) fn uses_shared_header() -> bool {
     let os = nsh_core::element::os();
     os.is_desktop() || os == Os::Web
 }
@@ -291,7 +291,7 @@ fn gallery_header_bg(scrolled: bool) -> Hsla {
 }
 
 // 普通窗口与分区面板共用滚动配色。自带背景的 Stack Sheet 仍直接使用固定标题栏。
-fn gallery_nav_header(
+pub(super) fn gallery_nav_header(
     title: impl Into<SharedString>,
     on_back: Option<impl Fn() + 'static>,
     trailing: Option<AnyElement>,
@@ -579,7 +579,6 @@ fn debug_panel_stack(
                 .into_element(),
             "components" => sections::overview_page().into_element(),
             "about" => sections::about_page().into_element(),
-            "theme" => sections::theme_page(theme_state).into_element(),
             _ => page(key),
         }
     };
@@ -605,14 +604,18 @@ fn debug_panel_stack(
                         } else {
                             Header::Inline
                         };
-                        header
+                        let screen = header
                             .page()
                             .key(key.clone())
                             .title(title)
                             .on_dismiss(close_section)
                             .child(ui::sheet_page_back().on_back(close_section))
-                            .header(gallery_nav_header(title, Some(close_section), None))
-                            .child(render_section(&key))
+                            .header(gallery_nav_header(title, Some(close_section), None));
+                        if key == "theme" {
+                            sections::theme_screens(screen, theme_state)
+                        } else {
+                            vec![screen.child(render_section(&key)).into_element()]
+                        }
                     },
                 ))
                 .child(example_pages(active_example, None, close_example)),
@@ -663,27 +666,30 @@ fn debug_panel_stack(
                     if key == "component-examples" {
                         component_examples_stack(detail_scrolled, sheet_example, Some(close_rc))
                     } else {
+                        let root = Header::Inline
+                            .page()
+                            .key(format!("sheet-{key}"))
+                            .title(title)
+                            .header(gallery_nav_header(
+                                title,
+                                None::<fn()>,
+                                Some(
+                                    ui::button()
+                                        .variant(ui::ButtonVariant::Ghost)
+                                        .size(ui::Size::Sm)
+                                        .on_press(move |_: &_| dismiss())
+                                        .child("关闭")
+                                        .into_element(),
+                                ),
+                            ));
+                        let pages = if key == "theme" {
+                            sections::theme_screens(root, theme_state)
+                        } else {
+                            vec![root.child(render_section(&key)).into_element()]
+                        };
                         nsh_base::nav_stack()
                             .flex_1()
-                            .child(
-                                Header::Inline
-                                    .page()
-                                    .key(format!("sheet-{key}"))
-                                    .title(title)
-                                    .header(gallery_nav_header(
-                                        title,
-                                        None::<fn()>,
-                                        Some(
-                                            ui::button()
-                                                .variant(ui::ButtonVariant::Ghost)
-                                                .size(ui::Size::Sm)
-                                                .on_press(move |_: &_| dismiss())
-                                                .child("关闭")
-                                                .into_element(),
-                                        ),
-                                    ))
-                                    .child(render_section(&key)),
-                            )
+                            .children(pages)
                             .into_element()
                     }
                 })),
