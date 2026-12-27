@@ -1034,10 +1034,35 @@ mod gallery_test {
             app.wait_for(&format!("text:{label}")).unwrap();
         }
         assert!(app.shows("NSH 共享"));
+        let ios_switch = app.screen().id("label:iOS").unwrap();
+        let mac_switch = app.screen().id("label:macOS").unwrap();
         app.press("text:Windows").unwrap();
         app.wait_for("text:优先原生").unwrap();
+        // 切换当前平台开关并更新顶部纯展示行文本时，不应重建其他开关实例。
+        assert_eq!(app.screen().id("label:iOS").unwrap(), ios_switch);
+        assert_eq!(app.screen().id("label:macOS").unwrap(), mac_switch);
         app.press("text:恢复默认设置").unwrap();
         app.wait_for("text:NSH 共享").unwrap();
+        assert_eq!(app.screen().id("label:iOS").unwrap(), ios_switch);
+        assert_eq!(app.screen().id("label:macOS").unwrap(), mac_switch);
+
+        // Android 端切换 Android 开关同样不重建其他开关实例。
+        let mut android_cfg = EngineConfig::new(nsh_testing::windowed_root::<GalleryHome>());
+        android_cfg.environment.os = Os::Android;
+        android_cfg.environment.idiom = Idiom::Phone;
+        android_cfg.viewport = nsh_core::Size::new(px(390.), px(900.));
+        let mut android = Headless::start(android_cfg).unwrap();
+        android.first_render().unwrap();
+        android.press("text:主题切换").unwrap();
+        android.wait_for("text:菜单弹出方式").unwrap();
+        android.press("text:菜单弹出方式").unwrap();
+        android.wait_for("text:优先原生").unwrap();
+        let ios_switch = android.screen().id("label:iOS").unwrap();
+        let mac_switch = android.screen().id("label:macOS").unwrap();
+        android.press("text:Android").unwrap();
+        android.wait_for("text:NSH 共享").unwrap();
+        assert_eq!(android.screen().id("label:iOS").unwrap(), ios_switch);
+        assert_eq!(android.screen().id("label:macOS").unwrap(), mac_switch);
     }
 }
 

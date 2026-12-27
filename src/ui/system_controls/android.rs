@@ -298,6 +298,7 @@ struct Control {
     _listener: proxy::Proxy,
     kind: &'static str,
     capsule: bool,
+    value_initialized: bool,
     primary: Option<i32>,
     foreground: Option<i32>,
 }
@@ -453,6 +454,7 @@ impl Control {
             _listener: listener,
             kind,
             capsule: true,
+            value_initialized: false,
             primary: None,
             foreground: None,
         })
@@ -500,20 +502,31 @@ impl Control {
                 )?;
             }
             "value" if self.kind == "switch" => {
-                if env.call_method(obj, "isChecked", "()Z", &[])?.z()? == (v[0] == true) {
+                let initial = !self.value_initialized;
+                self.value_initialized = true;
+                let target = v[0] == true;
+                if env.call_method(obj, "isChecked", "()Z", &[])?.z()? == target {
                     return Ok(());
                 }
                 // CompoundButton.setChecked 同步通知监听器，写回期间屏蔽这次通知。
                 self.writing.store(true, Ordering::Relaxed);
-                let result = env.call_method(
-                    obj,
-                    "setChecked",
-                    "(Z)V",
-                    &[JValue::Bool((v[0] == true).into())],
-                );
+                let result =
+                    env.call_method(obj, "setChecked", "(Z)V", &[JValue::Bool(target.into())]);
                 self.writing.store(false, Ordering::Relaxed);
                 result?;
-                if let Some(track) = &self.track {
+                if initial {
+                    // 首次挂载直接落到终态，避免列表重建或初渲染时播放从关到开的滑入动画。
+                    env.call_method(obj, "jumpDrawablesToCurrentState", "()V", &[])?;
+                    if let (Some(primary), Some(track)) = (self.primary, &self.track) {
+                        let mut state = track.state.lock().unwrap();
+                        let color = if target { primary } else { 0x66808088 };
+                        if let Some(tint) = &state.tint {
+                            env.call_method(tint, "setTint", "(I)V", &[Int(color)])?;
+                            env.call_method(obj, "invalidate", "()V", &[])?;
+                        }
+                        state.last = Some(color);
+                    }
+                } else if let Some(track) = &self.track {
                     schedule(env, obj, track.frame.as_obj(), &track.state)?;
                 }
             }

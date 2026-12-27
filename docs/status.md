@@ -6,7 +6,8 @@
 - 新增不可点击的纯展示行 `ListKind::Static`（`ListRow::info(...)` / `.static_row()`），Basic 列表不包裹按钮且无悬停高亮，iOS `table.m` 同步禁止高亮；Gallery「关于」页与 `NativeList` 示例已接入。
 - `NativeList` 分组标题/尾部菜单、`Dropdown::native_trigger(true)` 与 `NativeSelect::native_trigger(true)` 统一增加悬停 `0.75`、按下 `0.5` 透明度反馈；`Dropdown` 与 `NativeSelect`（含 `Basic` 与 `Sheet` 等模式）的普通触发器补齐悬停 `accent.opacity(0.5)` 与按下 `accent` 背景反馈。
 - 新增全局可配置的各平台菜单默认偏好 API（`ui::MenuStyle`、`ui::MenuPlatformDefaults`、`ui::menu_defaults`、`ui::prefer_native_menu`、`ui::set_menu_defaults`、`ui::set_menu_style`、`ui::set_platform_menu_style`）：默认 iOS / Android / macOS 为 `Native`，Windows / Linux / Web 为 `Shared`。`Dropdown`、`NativeContextMenu`、`NativeSelect`（`Auto`）与 `NativeList` 统一接入且保留单组件覆盖能力。Gallery「主题切换 → 菜单弹出方式」提供 6 平台独立开关与恢复默认操作。
-- 默认 63 项、Gallery 144 项测试全部通过，示例配置、格式、`full`、示例包与严格 Clippy 检查通过。未在真实桌面窗口和移动设备上肉眼复验。
+- 修复 Android 切换 `NativeList` 开关时其他开关重播动画的问题：Android 原生 `Switch` 首次接收 `"value"` 后调用 `jumpDrawablesToCurrentState()` 直接落到终态并同步轨道色（后续切换仍保留滑动动画）；Basic `NativeList` 将 `Action`/`Static`/`Navigation` 行的 `value` 改为响应式绑定并按需订阅 `ui::prefer_native_menu()`，避免无菜单列表或纯展示文本更新时整表重建。
+- 默认 63 项、Gallery 144 项测试全部通过（新增 Android/Windows 切开关时其他开关实例零重建断言），`aarch64-linux-android` 目标编译检查、示例配置、格式、`full`、示例包与严格 Clippy 检查全部通过。待在 Android 真机复验滑块动画效果。
 
 ## 2026-12-27 桌面与 Web 普通导航栏
 

@@ -20,7 +20,9 @@ pub(super) fn body(
                 r.checked = false;
             }
             match &mut r.kind {
-                ListKind::Input(_) => r.value.clear(),
+                ListKind::Action | ListKind::Static | ListKind::Navigation | ListKind::Input(_) => {
+                    r.value.clear()
+                }
                 ListKind::Color(hex) => {
                     *hex = 0;
                     r.value.clear();
@@ -35,9 +37,26 @@ pub(super) fn body(
         provide_context(feedback);
         let m = structure.get();
         let prefer_native_controls = native_controls.as_ref().is_none_or(Reactive::get);
-        let prefer_native_menu = native_controls
-            .as_ref()
-            .map_or_else(ui::prefer_native_menu, Reactive::get);
+        let has_menus = !m.editing
+            && !m.disabled
+            && m.sections.iter().any(|s| {
+                s.header_menu.is_some()
+                    || s.rows.iter().any(|r| {
+                        !r.disabled
+                            && (matches!(
+                                r.kind,
+                                ListKind::Picker(_) | ListKind::Dropdown(_) | ListKind::Wheel(_)
+                            ) || r.trailing_menu.is_some()
+                                || !m.actions(s, r).is_empty())
+                    })
+            });
+        let prefer_native_menu = if has_menus {
+            native_controls
+                .as_ref()
+                .map_or_else(ui::prefer_native_menu, Reactive::get)
+        } else {
+            false
+        };
         let native_switch = prefer_native_controls && ui::system_controls::available();
         let native_menu = prefer_native_menu && ui::system_controls::available();
         let system_menu = prefer_native_menu
@@ -570,14 +589,27 @@ fn row(
                 return choice_row(row, r, items, disabled, native_menu, send);
             }
             _ => {
-                if !r.value.is_empty() {
-                    row = row.child(
-                        text(r.value.clone())
-                            .max_w(relative(0.5))
-                            .text_size(px(16.))
-                            .text_color(|| theme().muted_foreground),
-                    );
-                }
+                let key_has_val = id.clone();
+                let has_value = computed(move || {
+                    model.with(|m| {
+                        m.find(&key_has_val)
+                            .is_some_and(|(_, r)| !r.value.is_empty())
+                    })
+                });
+                let key_val = id.clone();
+                row = row.child(when(has_value, move || {
+                    let key_val = key_val.clone();
+                    text(move || {
+                        model.with(|m| {
+                            m.find(&key_val)
+                                .map(|(_, r)| r.value.clone())
+                                .unwrap_or_default()
+                        })
+                    })
+                    .max_w(relative(0.5))
+                    .text_size(px(16.))
+                    .text_color(|| theme().muted_foreground)
+                }));
                 if r.kind == ListKind::Action {
                     row = row.child(when(
                         move || model.with(|m| m.find(&id).is_some_and(|(_, r)| r.checked)),
