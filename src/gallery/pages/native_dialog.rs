@@ -3,6 +3,11 @@ use crate::ui;
 use nsh_core::prelude::*;
 
 pub fn render() -> impl IntoElement {
+    ui::native_dialog_host(example)
+}
+
+fn example() -> impl IntoElement {
+    let web = nsh_core::element::os() == nsh_core::platform::Os::Web;
     let result = signal("尚未打开".to_string());
     let show = move |kind: u8| {
         let opts = match kind {
@@ -43,10 +48,12 @@ pub fn render() -> impl IntoElement {
     };
 
     view().gap_4().child(
-        section("系统原生弹窗 / ActionSheet").child(
+        section(if web { "Web 弹窗 / ActionSheet" } else { "系统原生弹窗 / ActionSheet" }).child(
             ui::card_content()
                 .gap_3()
-                .child(note(if cfg!(target_os = "android") {
+                .child(note(if web {
+                    "弹窗和 ActionSheet 使用 AlertDialog 样式。点击背景可取消，普通确认需点按钮或按 Esc。"
+                } else if cfg!(target_os = "android") {
                     "点“打开原生弹窗”后可轻点背景取消。“普通确认”需点按钮或按返回键。"
                 } else if cfg!(target_os = "windows") {
                     "弹窗打开时，当前窗口暂停接受点击。ActionSheet 也使用系统对话框，三个操作横向排列。"

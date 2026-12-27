@@ -1,5 +1,11 @@
 # 进度与验收
 
+## 2026-12-28 Web NativeDialog 与 ActionSheet
+
+- Web 的 `ui::show_native_dialog` 复用 AlertDialog 面板、遮罩、主题和响应式按钮。普通确认框与输入框默认禁止点击背景及按 Esc 关闭，ActionSheet 默认允许，两项可分别覆盖。点击按钮保留原始操作 ID，背景或 Esc 关闭返回空操作。
+- `ui::app_window` 自动挂载 Web 弹窗，自定义根视图可使用 `ui::native_dialog_host`。通过 Tokio 的 sync 通道返回一次性结果。未挂载宿主和直接调用 `options.show()` 时保留 NSH 后端。
+- 默认和 Gallery 测试、示例配置、格式、full、示例包检查、严格 Clippy 和 NSH Web 打包通过。新增 6 项无界面测试，覆盖独立示例、输入校验、连续请求及嵌套 Sheet。Chrome 在 1200 × 720 和 390 × 844 的视口实测遮罩、横排和纵排按钮、背景关闭、Esc、分享和归档。窄屏验证使用桌面浏览器缩放视口，未在手机真机验证。
+
 ## 2026-12-27 Basic NativeList 悬停按压色阶、纯展示行与全局菜单默认偏好
 
 - Basic `NativeList` 行悬停与按压色阶对齐 `nsh-ui` `Tree`：悬停统一为 `theme().accent.opacity(0.5)`，按下、轻点脉冲反馈与导航打开高亮统一为 `theme().accent`。为 Picker、Dropdown、Wheel 和 ColorPicker 行（浮窗与 Sheet）补齐悬停背景，移除带行菜单选择行标题区的实心背景遮挡，并将 ColorPicker 与 Wheel 行的轻点脉冲背景层置于行内容之前。

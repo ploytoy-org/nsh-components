@@ -239,7 +239,7 @@ where
             nsh_core::element::desktop::window()
                 .id(id)
                 .title(title)
-                .content(content),
+                .content(move || native_dialog_host(&content)),
         )
     }
 }

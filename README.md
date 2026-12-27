@@ -7,7 +7,7 @@
   - [`Dropdown`](docs/menus.md) 支持分组、子菜单、勾选和自定义触发器，默认与触发器水平居中。菜单默认弹出方式统一由全局 `ui::menu_defaults()` 按平台控制（iOS、Android、macOS 默认优先原生，Windows、Linux、Web 默认 NSH 共享），并支持全局 API 覆盖或单组件 `.native(true/false)` 覆写。
   - `NativeList`：iOS `UICollectionView List` 分组列表（支持分组标题菜单、导航高亮联动、编辑多选、上下文菜单、Switch/Picker/Dropdown/Wheel/Input 与 **ColorPicker 颜色行**），Android、桌面及显式选择 Basic 的 iOS 使用 NSH Item 分组列表。
   - `NativeSheet` 在 iOS 使用系统 PageSheet 或 FormSheet，其他平台使用 `nsh_base::Sheet`。
-  - [`NativeDialog`](docs/dialogs.md) 通过 `ui::show_native_dialog(options)` 展示确认框和操作菜单，支持 iOS `UIAlertController`、Android `AlertDialog`、macOS `NSAlert` 和 Windows 模态 `Task Dialog`。
+  - [`NativeDialog`](docs/dialogs.md) 通过 `ui::show_native_dialog(options)` 展示确认框和操作菜单，支持 iOS `UIAlertController`、Android `AlertDialog`、macOS `NSAlert` 和 Windows 模态 `Task Dialog`。Web 在 `ui::app_window` 中复用共享 AlertDialog，支持单独设置背景点击和 Esc 关闭。
   - `GlassEffect`：`ui::glass_available()` 检测 iOS 和 macOS 26 起的原生液态玻璃，旧版系统降级为主题卡片。
   - `ColorPicker`：基于 `nsh_base::color_picker` 与 `nsh-ui` 主题令牌构建，支持与 `NativeList` 颜色行无缝联动。
   - `Link`：基于 `nsh_base::link()` 的轻量主题超链接。

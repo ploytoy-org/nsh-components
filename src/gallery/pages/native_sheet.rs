@@ -247,6 +247,10 @@ fn stack_demo() -> impl IntoElement {
 }
 
 pub fn render() -> impl IntoElement {
+    ui::native_dialog_host(example)
+}
+
+fn example() -> impl IntoElement {
     view()
         .gap_4()
         .child(adjustable(false))

@@ -6,7 +6,29 @@
 
 `ui::dialog()` 保留 NSH Dialog 的焦点管理、键盘和取消事件，默认淡入。用 `when` 控制挂载，给它设置可访问名称和关闭回调。内容、遮罩和操作区由调用方提供。编辑页展示输入、保存、菜单和嵌套弹层。危险操作示例用共享弹窗展示可定制的确认区。
 
-`ui::alert_dialog()` 和 `ui::native_dialog()` 返回相同的 NSH 系统选项。调用 `.show()` 后等待答复，按 action ID 处理，系统取消可能返回空值。iOS 使用 UIAlertController，Android 使用 AlertDialog，桌面由 NSH 平台后端呈现。Android 普通确认框最多三个操作。不要在这些系统弹窗中嵌入任意视图。
+`ui::alert_dialog()` 是声明式确认框，配合 `alert_dialog_content()` 等组件使用，点击背景不会关闭。`ui::native_dialog()` 返回 NSH 弹窗选项。把选项传给 `ui::show_native_dialog(options).await`，按返回的 action ID 处理结果。iOS 使用 UIAlertController，Android 普通确认框最多三个操作。
+
+### Web
+
+`ui::app_window` 和 Gallery 示例已接入 Web 弹窗。自定义根视图可以用 `ui::native_dialog_host(|| view().flex_1().child(...))` 包裹应用内容一次。没有挂载宿主或直接调用 `options.show()` 时仍使用 NSH 后端。
+
+确认框、输入框和 ActionSheet 共用 AlertDialog 的遮罩、面板、响应式按钮布局和主题。允许点击背景关闭时，由 Dialog 根节点处理遮罩点击。普通弹窗默认禁止点击背景和按 Esc 关闭，ActionSheet 默认允许这两种操作。两个选项可独立设置。
+
+```rust
+let options = ui::native_dialog()
+    .title("选择操作")
+    .action_sheet()
+    .close_on_backdrop_press(false)
+    .close_on_escape(true)
+    .cancel("cancel", "取消")
+    .action("share", "分享")
+    .destructive("delete", "删除");
+let reply = ui::show_native_dialog(options).await?;
+```
+
+点击按钮返回该按钮的原始 ID，包括取消按钮。点击背景或按 Esc 关闭时，`reply.action` 为 `None`。输入框的文本通过 `reply.value` 返回，回车提交最后一个普通操作。ActionSheet 不支持输入框。同一宿主按请求顺序展示，关闭动画结束后返回结果。
+
+### 原生平台
 
 对相同的选项调用 `ui::show_native_dialog(options).await` 可使用 Gallery 的展示方式。Android 使用原生 AlertDialog 和 Button，按下显示圆角水波纹。普通按钮放不下时纵向排列。ActionSheet 始终纵向排列，取消操作移到底部，与其他操作一样静止时背景透明，返回值仍按原始 action ID 匹配。Android 普通弹窗可用 `.close_on_backdrop_press(true)` 开启点背景关闭，ActionSheet 默认开启。点背景或按返回键会得到 `action == None`，点取消按钮则返回该按钮设置的 ID。Android 端仅使用 Tokio 的 sync 功能接收一次性结果，页面任务释放时关闭窗口。
 
@@ -18,7 +40,7 @@ Windows 通过 `ui::show_native_dialog(options).await` 调用 Win32 `TaskDialogI
 
 在有交互桌面的 Windows 环境运行 `cargo test --locked --lib modal_buttons_and_dismissal -- --ignored` 可自动打开并关闭真实弹窗，检查窗口禁用与恢复、按钮排列、默认焦点和返回值。
 
-输入弹窗、空操作列表和其他平台仍由 NSH 处理。需要手动调用 `closer()` 时保留 `options.show()`。
+原生平台的输入弹窗、空操作列表和其他平台仍由 NSH 处理。需要手动调用 `closer()` 时保留 `options.show()`。
 
 ## Sheet
 
@@ -176,5 +198,7 @@ fn save() -> impl IntoElement {
 - 成功、警告、错误默认请求系统通知触感，`.haptics(false)` 可关闭。[旧款 iPhone](controls.md#旧款-iphone-的触感) 降级时，iOS 15 的 iPhone 6s Plus 对三种 Toast 均使用轻反馈，iPhone 6s 和初代 SE 保留原有力度。`native_toast_banner(options)` 跟随视图挂载。桌面回退到单条 Basic 提示。需要倒计时或撤销按钮时请用 `ui::toast()`。
 
 ## 验证
+
+运行 `cargo test --locked --features gallery --test web_dialogs` 检查 Web 的背景点击、Esc、操作 ID、输入、连续请求、独立示例和嵌套 Sheet。
 
 运行 `cargo test --features gallery --test dialogs`。无界面测试验证公开类型、取消和保存、危险操作、原生请求与答复、面板底色和回弹补色、提示图标的语义色、面板内的归属与关闭后的恢复、栈内返回和面板关闭。交叉编译不能确认原生显示效果、焦点恢复、键盘遮挡、系统手势交接或窗口切换。请分别记录实际设备和桌面后端结果。
