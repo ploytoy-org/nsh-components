@@ -976,6 +976,27 @@ mod gallery_test {
             !tap_positions.is_empty() && tap_positions.iter().all(|&pos| pos < title_pos),
             "ColorPicker 的 tap_layer 应位于标题之前（背景层）: tap={tap_positions:?}, title={title_pos}"
         );
+        // 分组标题菜单与顶部 Dropdown NativeTrigger 在悬停时应呈现柔和的透明度反馈。
+        for selector in ["text:取色方式", "text:选项"] {
+            let idle = app
+                .screen()
+                .view_style(selector)
+                .unwrap()
+                .unwrap()
+                .effective_opacity;
+            assert!((idle - 1.0).abs() < 0.01, "{selector} 静息不透明度应为 1");
+            app.hover(selector).unwrap();
+            let hovered = app
+                .screen()
+                .view_style(selector)
+                .unwrap()
+                .unwrap()
+                .effective_opacity;
+            assert!(
+                (hovered - 0.75).abs() < 0.02,
+                "{selector} 悬停不透明度应接近 0.75，实际为 {hovered}"
+            );
+        }
     }
 }
 

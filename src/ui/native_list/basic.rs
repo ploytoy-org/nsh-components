@@ -1037,7 +1037,12 @@ fn choice(
             .into_element(),
         None => view()
             .opacity(move || if open.get() { 0.6_f32 } else { 1. })
-            .child(content)
+            .child(
+                view()
+                    .hover(|s| s.opacity(0.75_f32))
+                    .active(|s| s.opacity(0.5_f32))
+                    .child(content),
+            )
             .into_element(),
     };
     if native {

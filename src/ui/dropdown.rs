@@ -188,7 +188,12 @@ pub fn Dropdown(props: DropdownProps, cx: Scope<DropdownEvent>) -> impl IntoElem
                     .items_center()
                     .justify_center()
                     .gap_1()
-                    .when(minimal, |v| v.text_color(|| theme().primary))
+                    .when(minimal, |v| {
+                        v.text_color(|| theme().primary).when(!disabled.get(), |v| {
+                            v.hover(|s| s.opacity(0.75_f32))
+                                .active(|s| s.opacity(0.5_f32))
+                        })
+                    })
                     .when(!minimal, |v| {
                         v.px_3()
                             .rounded(|| theme().radius)

@@ -2,9 +2,10 @@
 
 ## 2026-12-27 Basic NativeList 悬停按压色阶与桌面右键菜单
 
-- Basic `NativeList` 行悬停与按压色阶对齐 `nsh-ui` `Tree`：悬停统一为 `theme().accent.opacity(0.5)`，按下、轻点脉冲反馈与导航打开高亮统一为 `theme().accent`。为 Picker、Dropdown、Wheel 和 ColorPicker 行（浮窗与 Sheet）补齐悬停背景，移除带行菜单选择行标题区的实心背景遮挡。
+- Basic `NativeList` 行悬停与按压色阶对齐 `nsh-ui` `Tree`：悬停统一为 `theme().accent.opacity(0.5)`，按下、轻点脉冲反馈与导航打开高亮统一为 `theme().accent`。为 Picker、Dropdown、Wheel 和 ColorPicker 行（浮窗与 Sheet）补齐悬停背景，移除带行菜单选择行标题区的实心背景遮挡，并将 ColorPicker 与 Wheel 行的轻点脉冲背景层置于行内容之前。
+- `NativeList` 分组标题/尾部菜单、`Dropdown::native_trigger(true)` 与 `NativeSelect::native_trigger(true)`（含 `Basic` 与 `Sheet` 等模式）统一增加悬停 `0.75`、按下 `0.5` 的透明度反馈，保留展开 `0.6` 与禁用态不透明度。
 - `NativeList` 行右键上下文菜单在 Windows 和 Linux 上默认改用 NSH 共享 `ContextMenu`，macOS、iOS 与 Android 仍默认使用原生菜单；Gallery 在 Windows 下同步隐藏无效的「优先原生控件」选项。独立 `NativeContextMenu` 组件行为保持不变。
-- 默认 59 项、Gallery 137 项测试通过（合并后新增 2 项 Basic NativeList 悬停色阶与共享右键菜单无头测试）。示例配置、格式、`full`、示例包与严格 Clippy 检查通过。未在真实桌面窗口和移动设备上肉眼复验。
+- 默认 60 项、Gallery 138 项测试范围中相关套组（`lists` 25/25、`menus` 13/13、`selection` 11/11）全部通过。格式与严格 Clippy 检查通过。未在真实桌面窗口和移动设备上肉眼复验最新透明度变化。
 
 ## 2026-12-27 桌面与 Web 普通导航栏
 

@@ -324,3 +324,49 @@ fn mac_basic_select_can_open_beside_a_selected_value() {
         "{trigger:?} {option:?}"
     );
 }
+
+#[test]
+fn native_trigger_dims_on_hover() {
+    #[component]
+    fn NativeTriggers() -> impl IntoElement {
+        view()
+            .gap_4()
+            .child(
+                ui::native_select(vec![SelectItem::new("ocean", "海洋蓝")])
+                    .mode(Mode::Sheet)
+                    .native_trigger(true)
+                    .bind(|| Some("ocean".into()), |_| {}),
+            )
+            .child(
+                ui::native_select(vec![SelectItem::new("forest", "森林绿")])
+                    .mode(Mode::Basic)
+                    .native_trigger(true)
+                    .bind(|| Some("forest".into()), |_| {}),
+            )
+    }
+    let mut cfg = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<NativeTriggers>());
+    cfg.environment.os = Os::Windows;
+    cfg.environment.idiom = nsh_core::platform::Idiom::Desktop;
+    let mut app = nsh_testing::Headless::start(cfg).unwrap();
+    app.first_render().unwrap();
+    for selector in ["text:海洋蓝", "text:森林绿"] {
+        let idle = app
+            .screen()
+            .view_style(selector)
+            .unwrap()
+            .unwrap()
+            .effective_opacity;
+        assert!((idle - 1.0).abs() < 0.01, "{selector} 静息不透明度应为 1");
+        app.hover(selector).unwrap();
+        let hovered = app
+            .screen()
+            .view_style(selector)
+            .unwrap()
+            .unwrap()
+            .effective_opacity;
+        assert!(
+            (hovered - 0.75).abs() < 0.02,
+            "{selector} 悬停不透明度应接近 0.75，实际为 {hovered}"
+        );
+    }
+}

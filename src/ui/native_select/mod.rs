@@ -445,7 +445,16 @@ impl NativeSelect {
                 });
             let trigger = hold_to_open(open, disabled)
                 .opacity(move || if open.get() { 0.6_f32 } else { 1. })
-                .child(select);
+                .child(if data.native_trigger && !disabled {
+                    view()
+                        .w_full()
+                        .hover(|s| s.opacity(0.75_f32))
+                        .active(|s| s.opacity(0.5_f32))
+                        .child(select)
+                        .into_element()
+                } else {
+                    select.into_element()
+                });
             if !mobile {
                 return trigger.into_element();
             }
@@ -460,14 +469,19 @@ impl NativeSelect {
 
         let trigger = || {
             let minimal = data.native_trigger;
-            view()
+            let content = view()
                 .w_full()
                 .min_h(px(44.))
                 .flex_row()
                 .items_center()
                 .gap_2()
                 .when(minimal, |v| {
-                    v.justify_center().text_color(|| theme().primary)
+                    v.justify_center()
+                        .text_color(|| theme().primary)
+                        .when(!disabled, |v| {
+                            v.hover(|s| s.opacity(0.75_f32))
+                                .active(|s| s.opacity(0.5_f32))
+                        })
                 })
                 .when(!minimal, |v| {
                     v.px_3()
@@ -480,15 +494,6 @@ impl NativeSelect {
                         .text_color(|| theme().foreground)
                 })
                 .focus_visible(|s| s.border_color(|| theme().ring))
-                .opacity(move || {
-                    if disabled {
-                        0.5_f32
-                    } else if open.get() {
-                        0.6
-                    } else {
-                        1.
-                    }
-                })
                 .when(!data.swatches.is_empty(), |v| {
                     let colors = data.clone();
                     v.child(dynamic(move || {
@@ -520,7 +525,19 @@ impl NativeSelect {
                                 }
                             }),
                     )
+                });
+            view()
+                .w_full()
+                .opacity(move || {
+                    if disabled {
+                        0.5_f32
+                    } else if open.get() {
+                        0.6
+                    } else {
+                        1.
+                    }
                 })
+                .child(content)
                 .into_element()
         };
 
