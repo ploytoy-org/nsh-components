@@ -94,6 +94,26 @@ Android 默认在 `examples/gallery/dist/android/local/` 导出通用 `app-relea
 
 GitHub Actions 发布 Gallery 的步骤、签名要求和产物清单见[发布指南](release.md)。
 
+### Web 运行与打包
+
+Web 使用官方 NSH CLI。首次使用时给当前 Rust nightly 安装 WebAssembly 目标。NSH 0.11.1 构建 Gallery 的 `zstd-sys` 时还需要 `llvm-ar`。如果 macOS 上的 `command -v llvm-ar` 没有输出，可复用 Android NDK 自带的工具。以下示例使用本项目的 NDK 版本，把目录追加到当前终端的 PATH，保留系统 Clang 的优先级。
+
+```sh
+rustup target add --toolchain nightly wasm32-unknown-unknown
+export PATH="$PATH:${ANDROID_HOME:-$HOME/Library/Android/sdk}/ndk/27.0.12077973/toolchains/llvm/prebuilt/darwin-x86_64/bin"
+cd examples/gallery
+nsh run --target web
+```
+
+开发服务器支持热更新。按 Ctrl+C 停止后，在同一个 `examples/gallery` 目录打包并预览静态站点：
+
+```sh
+nsh package --target web --out dist/web
+python3 -m http.server 8080 --bind 127.0.0.1 --directory dist/web
+```
+
+用浏览器访问 [http://127.0.0.1:8080/](http://127.0.0.1:8080/)。部署时保留整个输出目录的相对路径，确保服务器以 `application/wasm` 返回 Wasm 文件。Gallery Release 目前只发布五个平台的安装包。
+
 ## 日常验证
 
 以下命令从仓库根目录执行。示例配置检查使用 Python 3 标准库和 Cargo metadata，检查应用标识、功能开关、平台目录和默认发布范围。
