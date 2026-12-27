@@ -389,7 +389,7 @@ pub(super) fn selection(selected: impl Fn() -> bool + 'static) -> impl IntoEleme
         .pointer_events(PointerEvents::None)
         .prop("color", move || {
             if selected() {
-                let color = theme().card_foreground.opacity(0.14);
+                let color = basic::row_active_bg();
                 JsonValue::from(nsh_core::Color::from(nsh_core::element::color(color)).0)
             } else {
                 JsonValue::Null

@@ -783,7 +783,7 @@ fn row_hover_bg() -> AdaptiveColor {
     theme().accent.opacity(0.5)
 }
 
-fn row_active_bg() -> AdaptiveColor {
+pub(super) fn row_active_bg() -> AdaptiveColor {
     theme().accent
 }
 
