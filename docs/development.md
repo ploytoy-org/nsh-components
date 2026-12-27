@@ -4,7 +4,7 @@
 
 库开发需要支持 Edition 2024 的 Rust 工具链。示例以 [NSH CLI 0.11.1](https://github.com/longbridge/nsh) 和 [nsh-build 0.1.0](https://github.com/ploytoy-org/nsh-build) 为基线。移动端使用 Rust nightly。只构建库时无需安装移动端 SDK、JS 工具链或检出其他业务仓库。
 
-以下命令从仓库根目录执行。唯一示例应用位于 `examples/gallery`，移动端使用自有 Xcode 和 Gradle 工程，桌面使用官方 NSH CLI。
+以下命令从仓库根目录执行。唯一示例应用位于 `examples/gallery`，移动端使用自有 Xcode 和 Gradle 工程，桌面（Windows、macOS、Linux）和 Web 由 `nsh-build` 转发官方 NSH CLI。
 
 ## NSH 0.11 依赖
 
@@ -64,7 +64,50 @@ nsh-build --project-root examples/gallery dev android
 
 Gallery 在 Android 主清单启用 `android:enableOnBackInvokedCallback="true"`。使用支持该字段的 nsh-build 时，即使 NSH 版本不变，也可以用 `nsh-build --project-root examples/gallery upgrade android` 补齐缺省值。Android 13 起 NSH 处理系统返回回调，Android 14 起支持手势预览。验收时从子页侧滑回首页，再滑一次应能回到桌面。Sheet 内有子页时，应先返回上一级，弹窗或菜单打开时应先关闭弹层。Android 14 及以上分别检查 Stack Sheet 子页、根页和 Select 面板。子页返回预览期间面板应保持原位，根页和 Select 确认关闭时应继续向下退出。取消后恢复原位。另测键盘展开时先收起键盘。
 
-### 只编译与官方 CLI
+### Windows、macOS 与 Linux
+
+桌面端由 `nsh-build` 转发官方 NSH CLI，不需要初始化独立原生工程。`dev`（别名 `run`）启动带热更新的桌面开发宿主；省略平台名时默认使用当前操作系统，也支持 `win`、`mac` 简写（`gpui` 仅支持 `dev`）：
+
+```sh
+nsh-build --project-root examples/gallery dev
+nsh-build --project-root examples/gallery dev windows
+nsh-build --project-root examples/gallery dev macos
+nsh-build --project-root examples/gallery dev linux
+```
+
+桌面 `build` 与 `package` 均转发 `nsh package --target <平台>`，官方 CLI 参数放在 `--` 之后透传。未指定 `--out` 时默认输出到 `examples/gallery/.nsh/out`：
+
+```sh
+nsh-build --project-root examples/gallery package windows -- --out dist/desktop
+nsh-build --project-root examples/gallery package macos -- --sign - --out dist/desktop
+nsh-build --project-root examples/gallery package linux -- --out dist/desktop
+```
+
+- **Windows**：生成可执行目录和 `.zip`（支持 `-- --format msix`）。构建本库或依赖需具备 LLVM / `libclang`（必要时设置 `LIBCLANG_PATH`）。
+- **macOS**：`--sign -` 进行本地 ad hoc 签名；省略 `--sign` 时输出未签名 `.app`，也可透传正式签名身份、`-- --arch arm64|x86_64|universal` 或 `-- --format pkg`。
+- **Linux**：生成可执行目录和 `.tar.gz`，支持透传 `-- --format deb|rpm|appimage|flatpak`。构建需安装 GTK 4 等系统开发库（例如 Ubuntu 上安装 `clang`、`libclang-dev`、`libgtk-4-dev`、`libwebkitgtk-6.0-dev`、`libgstreamer1.0-dev`、`libgstreamer-plugins-base1.0-dev`、`libasound2-dev`）。
+- 需要内嵌应用图标时，可在 `--` 后追加 `--icon platform/ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon.png`。
+
+### Web 运行与打包
+
+Web 由支持 `web` 平台的 `nsh-build` 转发官方 NSH CLI。首次使用时给当前 Rust nightly 安装 WebAssembly 目标。NSH 0.11.1 构建 Gallery 的 `zstd-sys` 时还需要 `llvm-ar`。如果 macOS 上的 `command -v llvm-ar` 没有输出，可复用 Android NDK 自带的工具。以下示例使用本项目的 NDK 版本，把目录追加到当前终端的 PATH，保留系统 Clang 的优先级。
+
+```sh
+rustup target add --toolchain nightly wasm32-unknown-unknown
+export PATH="$PATH:${ANDROID_HOME:-$HOME/Library/Android/sdk}/ndk/27.0.12077973/toolchains/llvm/prebuilt/darwin-x86_64/bin"
+nsh-build --project-root examples/gallery dev web
+```
+
+开发服务器支持热更新。按 Ctrl+C 停止后，使用 `nsh-build` 打包静态站点并用本地 HTTP 服务预览（进入 `examples/gallery` 目录后可省略 `--project-root examples/gallery`）：
+
+```sh
+nsh-build --project-root examples/gallery package web -- --out dist/web
+python3 -m http.server 8080 --bind 127.0.0.1 --directory examples/gallery/dist/web/nsh-components-example
+```
+
+也可在打包命令后追加 `--run`（即 `-- --out dist/web --run`）直接由官方 CLI 启动本地预览。用浏览器访问 [http://127.0.0.1:8080/](http://127.0.0.1:8080/)。部署时以 `examples/gallery/dist/web/nsh-components-example/` 为站点根目录，保留其中所有文件的相对路径，确保服务器以 `application/wasm` 返回 Wasm 文件（如需指定 CDN 前缀，可透传 `-- --asset-url <URL>`）。Gallery Release 目前只发布五个平台的安装包。
+
+### 移动端只编译与官方 CLI
 
 ```sh
 nsh-build --project-root examples/gallery build ios --no-install
@@ -93,26 +136,6 @@ Android 默认在 `examples/gallery/dist/android/local/` 导出通用 `app-relea
 启动后检查窗口出现「组件示例」，进入 Switch 后点击 SM，检查 MD 和 LG 同步切换，返回后可再次进入，切换系统明暗外观后文字仍可读。
 
 GitHub Actions 发布 Gallery 的步骤、签名要求和产物清单见[发布指南](release.md)。
-
-### Web 运行与打包
-
-Web 使用官方 NSH CLI。首次使用时给当前 Rust nightly 安装 WebAssembly 目标。NSH 0.11.1 构建 Gallery 的 `zstd-sys` 时还需要 `llvm-ar`。如果 macOS 上的 `command -v llvm-ar` 没有输出，可复用 Android NDK 自带的工具。以下示例使用本项目的 NDK 版本，把目录追加到当前终端的 PATH，保留系统 Clang 的优先级。
-
-```sh
-rustup target add --toolchain nightly wasm32-unknown-unknown
-export PATH="$PATH:${ANDROID_HOME:-$HOME/Library/Android/sdk}/ndk/27.0.12077973/toolchains/llvm/prebuilt/darwin-x86_64/bin"
-cd examples/gallery
-nsh run --target web
-```
-
-开发服务器支持热更新。按 Ctrl+C 停止后，在同一个 `examples/gallery` 目录打包并预览静态站点：
-
-```sh
-nsh package --target web --out dist/web
-python3 -m http.server 8080 --bind 127.0.0.1 --directory dist/web/nsh-components-example
-```
-
-用浏览器访问 [http://127.0.0.1:8080/](http://127.0.0.1:8080/)。部署时以 `dist/web/nsh-components-example/` 为站点根目录，保留其中所有文件的相对路径，确保服务器以 `application/wasm` 返回 Wasm 文件。Gallery Release 目前只发布五个平台的安装包。
 
 ## 日常验证
 

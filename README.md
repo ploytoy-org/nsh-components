@@ -46,9 +46,10 @@ iOS Gallery 的 Button 页面底部可切换「延迟内容触摸」，默认开
 nsh-build --project-root examples/gallery doctor
 nsh-build --project-root examples/gallery dev ios
 nsh-build --project-root examples/gallery dev android
+nsh-build --project-root examples/gallery dev windows   # 或 macos / linux / web
 ```
 
-在列表中选择设备，确认后会编译、安装并启动 Debug 应用。按 `q` 取消。iPhone 真机可在 `examples/gallery/platform/ios/Local.xcconfig` 中设置 `DEVELOPMENT_TEAM = 你的团队ID`，该文件由 Git 忽略。签名与桌面运行方式见[开发指南](docs/development.md)。
+移动端会在列表中选择设备，确认后编译、安装并启动 Debug 应用，按 `q` 取消。iPhone 真机可在 `examples/gallery/platform/ios/Local.xcconfig` 中设置 `DEVELOPMENT_TEAM = 你的团队ID`，该文件由 Git 忽略。各平台签名、桌面与 Web 打包命令见[开发指南](docs/development.md)。
 
 ## 在 Rust 应用中使用
 
