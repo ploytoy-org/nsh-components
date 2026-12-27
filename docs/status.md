@@ -1,5 +1,11 @@
 # 进度与验收
 
+## 2026-12-27 Gallery Web 部署与 Sheet 标题栏
+
+- [Gallery Web](release.md#gallery-web) 支持正式版本标签和手动部署到 Cloudflare Pages。工作流通过 actionlint。模拟验证了生产分支选择、缺少 Secret、标签校验及上传参数。未触发 GitHub Actions 或向 Cloudflare 上传。
+- 用 nsh-build `17cd57f` 在 macOS 打包并在 Chromium 验证「主题切换」与目录面板。抓手与标题栏在顶部使用页面底色，滚动后同步过渡到主题背景，回到顶部恢复。无界面测试覆盖 Web 桌面和手机布局、进入详情和返回、切换深色模式。
+- 默认 59 项、Gallery 134 项测试通过。格式、示例配置、full、示例包、严格 Clippy 和发布文件清单检查通过。
+
 ## 2026-12-27 macOS 发布链接与 Gallery Web 打包
 
 - 本机复现 AppKit 按钮和菜单的 `@available` 在 macOS 14.0 部署目标下缺少 `___isPlatformVersionAtLeast`。构建脚本通过编译 AppKit 的 Clang 定位并链接 `libclang_rt.osx.a`，保留原有版本判断。按发布流程打包的 arm64 应用通过签名和 DMG 校验，最低系统仍为 macOS 14.0。未重跑 GitHub Actions。

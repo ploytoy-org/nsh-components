@@ -1,0 +1,80 @@
+name: Gallery Web
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gallery-web-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      RUSTUP_TOOLCHAIN: nightly
+      CARGO_NET_RETRY: '5'
+      NSH_BUILD_REV: 17cd57fec5d1d783542cdfa3f27a820148dadbbf
+      SITE_DIR: examples/gallery/dist/web/nsh-components-example
+      PAGES_PROJECT: nsh-components
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: 校验版本
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            python3 tools/release.py --check-tag "$GITHUB_REF_NAME"
+          else
+            python3 tools/release.py --check
+          fi
+
+      - name: 确认 Pages 项目和生产分支
+        id: pages
+        shell: bash
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          : "${CLOUDFLARE_ACCOUNT_ID:?请配置 CLOUDFLARE_ACCOUNT_ID}"
+          : "${CLOUDFLARE_API_TOKEN:?请配置 CLOUDFLARE_API_TOKEN}"
+          # Direct Upload 项目的生产分支可能不是 main，标签检出时也不能依赖 Git 推断。
+          branch=$(curl -fsS --retry 3 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$PAGES_PROJECT" \
+            | jq -er '.result.production_branch | strings | select(length > 0)')
+          git check-ref-format "refs/heads/$branch"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+
+      - name: 安装 Web 构建工具
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang llvm
+          rustup toolchain install nightly --profile minimal --target wasm32-unknown-unknown
+          bash tools/install-nsh.sh
+          cargo install --locked --git https://github.com/ploytoy-org/nsh-build.git --rev "$NSH_BUILD_REV" nsh-build
+
+      - name: 打包 Gallery 并检查站点入口
+        run: |
+          nsh-build --project-root examples/gallery package web -- --out dist/web
+          test -s "$SITE_DIR/index.html"
+          test -s "$SITE_DIR"/nsh.*.wasm
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: 安装 Wrangler
+        run: npm install --prefix "$RUNNER_TEMP/pages" --no-audit --no-fund wrangler@4.177.0
+      - name: 部署到 Cloudflare Pages
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          PRODUCTION_BRANCH: ${{ steps.pages.outputs.branch }}
+        run: |
+          "$RUNNER_TEMP/pages/node_modules/.bin/wrangler" pages deploy "$SITE_DIR" \
+            --project-name "$PAGES_PROJECT" --branch "$PRODUCTION_BRANCH" --commit-hash "$GITHUB_SHA"
+          echo '[访问 Gallery](https://nsh-components.ploytoy.org/)' >> "$GITHUB_STEP_SUMMARY"

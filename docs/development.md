@@ -105,7 +105,7 @@ nsh-build --project-root examples/gallery package web -- --out dist/web
 python3 -m http.server 8080 --bind 127.0.0.1 --directory examples/gallery/dist/web/nsh-components-example
 ```
 
-也可在打包命令后追加 `--run`（即 `-- --out dist/web --run`）直接由官方 CLI 启动本地预览。用浏览器访问 [http://127.0.0.1:8080/](http://127.0.0.1:8080/)。部署时以 `examples/gallery/dist/web/nsh-components-example/` 为站点根目录，保留其中所有文件的相对路径，确保服务器以 `application/wasm` 返回 Wasm 文件（如需指定 CDN 前缀，可透传 `-- --asset-url <URL>`）。Gallery Release 目前只发布五个平台的安装包。
+也可在打包命令后追加 `--run`（即 `-- --out dist/web --run`）直接由官方 CLI 启动本地预览。用浏览器访问 [http://127.0.0.1:8080/](http://127.0.0.1:8080/)。部署时以 `examples/gallery/dist/web/nsh-components-example/` 为站点根目录，保留其中所有文件的相对路径，确保服务器以 `application/wasm` 返回 Wasm 文件（如需指定 CDN 前缀，可透传 `-- --asset-url <URL>`）。[Gallery Web](release.md#gallery-web) 独立部署到 Cloudflare Pages，Gallery Release 继续发布五个平台的安装包。
 
 ### 移动端只编译与官方 CLI
 

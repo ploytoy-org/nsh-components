@@ -193,7 +193,7 @@ fn android_gallery_sheet_stretch_matches_page_in_both_themes() {
 }
 
 #[test]
-fn desktop_sheet_grabber_tracks_the_visible_page_header() {
+fn desktop_and_web_sheet_grabber_track_the_visible_page_header() {
     use nsh_core::{MountItem, platform::ColorScheme};
     use std::{
         collections::HashMap,
@@ -201,11 +201,17 @@ fn desktop_sheet_grabber_tracks_the_visible_page_header() {
         time::Duration,
     };
 
-    for os in [Os::MacOs, Os::Windows, Os::Linux] {
+    for (os, idiom) in [
+        (Os::Web, Idiom::Desktop),
+        (Os::Web, Idiom::Phone),
+        (Os::MacOs, Idiom::Desktop),
+        (Os::Windows, Idiom::Desktop),
+        (Os::Linux, Idiom::Desktop),
+    ] {
         let mut cfg = EngineConfig::new(nsh_testing::windowed_root::<Browser>());
         cfg.viewport = nsh_core::Size::new(px(400.), px(580.));
         cfg.environment.os = os;
-        cfg.environment.idiom = Idiom::Desktop;
+        cfg.environment.idiom = idiom;
         cfg.environment.color_scheme = ColorScheme::Light;
         cfg.clock = nsh_engine::Clock::manual(std::time::SystemTime::now());
         let mut app = Headless::start(cfg).unwrap();
@@ -251,7 +257,7 @@ fn desktop_sheet_grabber_tracks_the_visible_page_header() {
             assert_eq!(
                 (fills[&grabber.id], fills[&header.id]),
                 (expected, expected),
-                "{os:?}"
+                "{os:?} {idiom:?}"
             );
         };
         check(&mut app, 0xf2f2f7ff);

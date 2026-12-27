@@ -2,6 +2,21 @@
 
 [Gallery Release](../.github/workflows/release.yml) 构建 `examples/gallery`，不发布 Rust crate，也不上传应用商店。推送匹配 `vX.Y.Z` 的正式版本标签时自动发布。日常提交不触发打包。
 
+## Gallery Web
+
+[Gallery Web](../.github/workflows/web.yml) 在推送同样的正式版本标签时，独立构建并部署[在线示例](https://nsh-components.ploytoy.org/)。推送普通分支不会更新网站。两个工作流互不等待，任一失败都不会阻止另一个发布。
+
+首次运行前，在仓库 **Settings → Secrets and variables → Actions → New repository secret** 配置以下两项。
+
+| Secret | 值 |
+| --- | --- |
+| `CLOUDFLARE_ACCOUNT_ID` | 已绑定该域名的 Pages 项目所属账号 ID |
+| `CLOUDFLARE_API_TOKEN` | 限定到该账号、具有 Cloudflare Pages Edit 权限的 API Token，无需 DNS 写权限 |
+
+工作流先查询现有 Pages 项目 `nsh-components` 的生产分支，再在 Ubuntu 上安装 Rust nightly、Wasm 目标、LLVM、NSH CLI 和支持 Web 的指定版本 nsh-build。使用[本地打包命令](development.md#web-运行与打包)构建后，Wrangler 只上传 `examples/gallery/dist/web/nsh-components-example/` 中的静态文件。域名绑定和 DNS 由 Cloudflare 控制台管理。
+
+**手动运行 Gallery Web 会直接更新线上站点。** 工作流进入默认分支后，可选择 **Actions → Gallery Web → Run workflow**，确认所选分支或标签后运行。首次验证可选 `main`，无需重打标签。部署后打开「分区嵌套 NativeSheet → 组件示例」，滚动目录并回到顶部，检查抓手与标题栏是否同步变色。
+
 ## 首次试跑
 
 将工作流和 `tools/` 提交到默认分支后，进入 GitHub 的 **Actions → Gallery Release → Run workflow**。手动试跑不需要签名 Secrets，Android 使用该 runner 的开发签名。全部成功后在 **Artifacts → verified-installers** 下载九个包和校验文件。手动运行即使选中标签也不会创建 Release。

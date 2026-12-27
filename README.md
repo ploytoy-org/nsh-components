@@ -38,6 +38,8 @@ iOS Gallery 的 Button 页面底部可切换「延迟内容触摸」，默认开
 
 ## 运行示例
 
+[在线体验 Gallery](https://nsh-components.ploytoy.org/) · [Web 部署说明](docs/release.md#gallery-web)
+
 [Gallery 示例应用](examples/gallery/src/lib.rs) 使用自有 Xcode 和 Gradle 工程，通过相对路径依赖主库，启用 `gallery` 和 `full`。可嵌入的[示例页面](src/gallery/mod.rs) 随主库发布，应用及原生工程只保留在仓库内。
 
 准备 Rust nightly、NSH CLI、支持模板 3 和 native 协议 2 的 [nsh-build](https://github.com/ploytoy-org/nsh-build) 及平台 SDK。在仓库根目录检查环境，再选择目标平台运行：

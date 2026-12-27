@@ -276,6 +276,12 @@ fn build_catalog_model() -> ListModel {
     model
 }
 
+// 桌面与 Web 使用自绘标题栏，Android 由原生导航栏响应滚动。
+fn uses_shared_sheet_header() -> bool {
+    let os = nsh_core::element::os();
+    os.is_desktop() || os == Os::Web
+}
+
 fn sheet_header_bg(scrolled: bool) -> Hsla {
     if scrolled {
         color(theme().background)
@@ -291,7 +297,7 @@ fn gallery_nav_header(
     trailing: Option<AnyElement>,
 ) -> View {
     let bar = desktop_nav_header(title, on_back, trailing);
-    if nsh_core::element::os().is_desktop()
+    if uses_shared_sheet_header()
         && let Some(ui::SheetHeaderScroll(scrolled)) = use_context()
     {
         return ui::sheet_header_transition(bar.bg(move || sheet_header_bg(scrolled.get())));
@@ -388,8 +394,7 @@ fn example_pages(
 }
 
 fn provide_sheet_scroll(scrolled: Signal<bool>) {
-    let os = nsh_core::element::os();
-    if os == Os::Android || os.is_desktop() {
+    if nsh_core::element::os() != Os::Ios {
         provide_context(ui::SheetHeaderScroll(scrolled));
     }
 }
@@ -453,8 +458,8 @@ fn debug_panel_stack(
     in_sheet: bool,
     on_close_panel: Option<std::rc::Rc<dyn Fn()>>,
 ) -> AnyElement {
-    let desktop_panel = in_sheet && nsh_core::element::os().is_desktop();
-    if desktop_panel {
+    let shared_panel = in_sheet && uses_shared_sheet_header();
+    if shared_panel {
         provide_context(ui::SheetHeaderScroll(signal(false)));
     }
     let home_title = format!("nsh-comp - {}", env!("CARGO_PKG_VERSION"));
@@ -587,7 +592,7 @@ fn debug_panel_stack(
                 .child(when(
                     move || active_section.get().is_some(),
                     move || {
-                        if desktop_panel {
+                        if shared_panel {
                             provide_context(ui::SheetHeaderScroll(signal(false)));
                         }
                         let key = active_section.get_untracked().unwrap_or_default();
@@ -620,7 +625,7 @@ fn debug_panel_stack(
                     } else {
                         section_scrolled.get()
                     };
-                    if nsh_core::element::os().is_desktop() {
+                    if uses_shared_sheet_header() {
                         Some(sheet_header_bg(scrolled))
                     } else {
                         (nsh_core::element::os() == Os::Android && scrolled)

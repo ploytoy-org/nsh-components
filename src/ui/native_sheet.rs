@@ -150,7 +150,7 @@ pub enum NativeSheetEvent {
 #[derive(Clone, Copy)]
 pub(crate) struct SheetHeaderScroll(pub Signal<bool>);
 
-// 抓手与桌面标题栏使用同一条曲线，与 Android 导航栏的过渡时长一致。
+// 抓手与桌面、Web 标题栏使用同一条曲线，与 Android 导航栏的过渡时长一致。
 pub(crate) fn sheet_header_transition(bar: View) -> View {
     bar.transition_colors()
         .duration(150.)
@@ -385,19 +385,12 @@ pub fn NativeSheet(props: NativeSheetProps, cx: Scope<NativeSheetEvent>) -> impl
             .grabber(move || {
                 grabber.get() && (close_on_swipe.get() || detents.with(|d| d.len() > 1))
             })
-            .grabber_content(
-                handle()
-                    .bg(move || {
-                        props
-                            .grabber_background
-                            .get()
-                            .unwrap_or_else(Hsla::transparent_black)
-                    })
-                    .when(
-                        os() == Os::Android || os().is_desktop(),
-                        sheet_header_transition,
-                    ),
-            )
+            .grabber_content(sheet_header_transition(handle().bg(move || {
+                props
+                    .grabber_background
+                    .get()
+                    .unwrap_or_else(Hsla::transparent_black)
+            })))
             .grabber_accessibility_label("调节面板高度")
             .accessibility_label(move || accessibility_label.get())
             .on_open_change(move |e: &nsh_base::SheetEvent| {
