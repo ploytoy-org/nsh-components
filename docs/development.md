@@ -109,10 +109,10 @@ nsh run --target web
 
 ```sh
 nsh package --target web --out dist/web
-python3 -m http.server 8080 --bind 127.0.0.1 --directory dist/web
+python3 -m http.server 8080 --bind 127.0.0.1 --directory dist/web/nsh-components-example
 ```
 
-用浏览器访问 [http://127.0.0.1:8080/](http://127.0.0.1:8080/)。部署时保留整个输出目录的相对路径，确保服务器以 `application/wasm` 返回 Wasm 文件。Gallery Release 目前只发布五个平台的安装包。
+用浏览器访问 [http://127.0.0.1:8080/](http://127.0.0.1:8080/)。部署时以 `dist/web/nsh-components-example/` 为站点根目录，保留其中所有文件的相对路径，确保服务器以 `application/wasm` 返回 Wasm 文件。Gallery Release 目前只发布五个平台的安装包。
 
 ## 日常验证
 

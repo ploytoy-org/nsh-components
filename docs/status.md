@@ -1,5 +1,11 @@
 # 进度与验收
 
+## 2026-12-27 macOS 发布链接与 Gallery Web 打包
+
+- 本机复现 AppKit 按钮和菜单的 `@available` 在 macOS 14.0 部署目标下缺少 `___isPlatformVersionAtLeast`。构建脚本通过编译 AppKit 的 Clang 定位并链接 `libclang_rt.osx.a`，保留原有版本判断。按发布流程打包的 arm64 应用通过签名和 DMG 校验，最低系统仍为 macOS 14.0。未重跑 GitHub Actions。
+- 默认 59 项、Gallery 134 项测试通过。格式、示例配置、full、示例包、严格 Clippy 和发布文件清单检查通过。
+- NSH 0.11.1 使用 nightly 的 `wasm32-unknown-unknown` 目标和 Android NDK 的 `llvm-ar` 完成 Gallery Web 打包。通过本地 HTTP 服务在 Chromium 加载 Wasm 并确认首页显示「组件示例」。[开发指南](development.md#web-运行与打包)已补充命令。未验证热更新和各组件的浏览器交互。
+
 ## 2026-12-27 Windows 原生 Dropdown 水平居中
 
 - Windows 独立 Dropdown 改用 Win32 `TrackPopupMenuEx`，默认沿触发器下边缘居中，支持显式 `Align::Start` 和 `Align::End`。右键菜单保持原有定位。
