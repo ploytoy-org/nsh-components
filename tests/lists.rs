@@ -947,6 +947,35 @@ mod gallery_test {
             (opened_bg & 0xff) > (expected_hover & 0xff),
             "打开高亮应比悬停态更深"
         );
+        // ColorPicker 行的轻点背景层必须排在行内容之前，避免脉冲动画遮盖文字与色点。
+        let color_title = app.screen().id("text:强调色").unwrap();
+        let color_bounds = app.screen().layout("text:强调色").unwrap().unwrap().bounds;
+        let nodes = app.screen().layout_nodes();
+        let title_pos = nodes.iter().position(|n| n.id == color_title).unwrap();
+        let tap_positions: Vec<_> = nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| {
+                n.bounds.size.width >= px(200.)
+                    && n.bounds.size.height <= px(100.)
+                    && n.bounds.origin.y <= color_bounds.origin.y
+                    && n.bounds.origin.y + n.bounds.size.height
+                        >= color_bounds.origin.y + color_bounds.size.height
+            })
+            .filter(|(_, n)| {
+                app.screen()
+                    .view_style(&format!("view:{}", n.id))
+                    .ok()
+                    .flatten()
+                    .and_then(|s| s.background_color)
+                    == Some(opened_bg)
+            })
+            .map(|(idx, _)| idx)
+            .collect();
+        assert!(
+            !tap_positions.is_empty() && tap_positions.iter().all(|&pos| pos < title_pos),
+            "ColorPicker 的 tap_layer 应位于标题之前（背景层）: tap={tap_positions:?}, title={title_pos}"
+        );
     }
 }
 

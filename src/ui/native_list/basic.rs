@@ -510,7 +510,7 @@ fn row(
                 );
                 let pulse = animated_value(0.);
                 return if sheet {
-                    let trigger = view().child(row).child(tap_layer(pulse));
+                    let trigger = view().child(tap_layer(pulse)).child(row);
                     view()
                         .child(
                             nsh_base::button()
@@ -528,8 +528,8 @@ fn row(
                 } else {
                     let trigger = view()
                         .hover(|v| v.bg(row_hover_bg))
-                        .child(row)
-                        .child(tap_layer(pulse));
+                        .child(tap_layer(pulse))
+                        .child(row);
                     ui::popover()
                         .align(nsh_core::overlay::Align::End)
                         .trigger(trigger)
@@ -1029,10 +1029,10 @@ fn choice(
     let wrap = |content: AnyElement, hover: bool| match trigger.row {
         Some(row) => view()
             .when(hover, |v| v.hover(|s| s.bg(row_hover_bg)))
+            .when_some(pulse, |v, pulse| v.child(tap_layer(pulse)))
             .child(
                 row.opacity(move || if open.get() { 0.6_f32 } else { 1. })
-                    .child(view().max_w(relative(0.55)).child(content))
-                    .when_some(pulse, |row, pulse| row.child(tap_layer(pulse))),
+                    .child(view().max_w(relative(0.55)).child(content)),
             )
             .into_element(),
         None => view()
