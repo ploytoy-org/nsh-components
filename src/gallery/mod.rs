@@ -277,12 +277,12 @@ fn build_catalog_model() -> ListModel {
 }
 
 // 桌面与 Web 使用自绘标题栏，Android 由原生导航栏响应滚动。
-fn uses_shared_sheet_header() -> bool {
+fn uses_shared_header() -> bool {
     let os = nsh_core::element::os();
     os.is_desktop() || os == Os::Web
 }
 
-fn sheet_header_bg(scrolled: bool) -> Hsla {
+fn gallery_header_bg(scrolled: bool) -> Hsla {
     if scrolled {
         color(theme().background)
     } else {
@@ -290,17 +290,17 @@ fn sheet_header_bg(scrolled: bool) -> Hsla {
     }
 }
 
-// 仅分组画布上的面板导航跟随滚动。独立窗口和自带背景的 Stack Sheet 保留固定标题栏。
+// 普通窗口与分区面板共用滚动配色。自带背景的 Stack Sheet 仍直接使用固定标题栏。
 fn gallery_nav_header(
     title: impl Into<SharedString>,
     on_back: Option<impl Fn() + 'static>,
     trailing: Option<AnyElement>,
 ) -> View {
     let bar = desktop_nav_header(title, on_back, trailing);
-    if uses_shared_sheet_header()
+    if uses_shared_header()
         && let Some(ui::SheetHeaderScroll(scrolled)) = use_context()
     {
-        return ui::sheet_header_transition(bar.bg(move || sheet_header_bg(scrolled.get())));
+        return ui::sheet_header_transition(bar.bg(move || gallery_header_bg(scrolled.get())));
     }
     bar
 }
@@ -373,8 +373,8 @@ fn example_pages(
             };
             if let Some(scrolled) = shared_scroll {
                 provide_sheet_scroll(scrolled);
-            } else if use_context::<ui::SheetHeaderScroll>().is_some() {
-                // 无抓手的调试面板只需在当前页记录状态，离开时随页面释放。
+            } else if uses_shared_header() {
+                // 普通导航栈的详情页独立记录滚动状态，返回时沿用目录原来的颜色。
                 provide_context(ui::SheetHeaderScroll(signal(header == Header::Fixed)));
             }
             let screen = header
@@ -458,10 +458,7 @@ fn debug_panel_stack(
     in_sheet: bool,
     on_close_panel: Option<std::rc::Rc<dyn Fn()>>,
 ) -> AnyElement {
-    let shared_panel = in_sheet && uses_shared_sheet_header();
-    if shared_panel {
-        provide_context(ui::SheetHeaderScroll(signal(false)));
-    }
+    let shared_header = uses_shared_header();
     let home_title = format!("nsh-comp - {}", env!("CARGO_PKG_VERSION"));
     let open_sections_in_sheet = signal(false);
     let home_model = signal(build_debug_home_model(false, in_sheet));
@@ -527,37 +524,43 @@ fn debug_panel_stack(
     } else {
         Header::Large
     };
-    let root_page = home_header
-        .page()
-        .key(if in_sheet { "sheet-home" } else { "home" })
-        .title(home_title.clone())
-        .header(gallery_nav_header(
-            home_title,
-            None::<fn()>,
-            if let Some(close) = on_close_panel.clone() {
-                Some(
-                    ui::button()
-                        .variant(ui::ButtonVariant::Ghost)
-                        .size(ui::Size::Sm)
-                        .on_press(move |_: &_| close())
-                        .child("关闭")
-                        .into_element(),
-                )
-            } else {
-                Some(
-                    ui::badge()
-                        .variant(ui::BadgeVariant::Secondary)
-                        .child(format!("{} 项", CATALOG.len()))
-                        .into_element(),
-                )
-            },
-        ))
-        .child(
-            view()
-                .flex_1()
-                .bg(page_bg)
-                .child(navigation_list(home_model, on_home_action)),
-        );
+    // 把首页的滚动状态限定在本页，避免嵌套面板的详情组件继承外层信号。
+    let root_page = when(true, move || {
+        if shared_header {
+            provide_context(ui::SheetHeaderScroll(signal(false)));
+        }
+        home_header
+            .page()
+            .key(if in_sheet { "sheet-home" } else { "home" })
+            .title(home_title.clone())
+            .header(gallery_nav_header(
+                home_title.clone(),
+                None::<fn()>,
+                if let Some(close) = on_close_panel.clone() {
+                    Some(
+                        ui::button()
+                            .variant(ui::ButtonVariant::Ghost)
+                            .size(ui::Size::Sm)
+                            .on_press(move |_: &_| close())
+                            .child("关闭")
+                            .into_element(),
+                    )
+                } else {
+                    Some(
+                        ui::badge()
+                            .variant(ui::BadgeVariant::Secondary)
+                            .child(format!("{} 项", CATALOG.len()))
+                            .into_element(),
+                    )
+                },
+            ))
+            .child(
+                view()
+                    .flex_1()
+                    .bg(page_bg)
+                    .child(navigation_list(home_model, on_home_action)),
+            )
+    });
 
     let section_title = |key: &str| match key {
         "component-examples" => "组件示例",
@@ -592,7 +595,7 @@ fn debug_panel_stack(
                 .child(when(
                     move || active_section.get().is_some(),
                     move || {
-                        if shared_panel {
+                        if shared_header {
                             provide_context(ui::SheetHeaderScroll(signal(false)));
                         }
                         let key = active_section.get_untracked().unwrap_or_default();
@@ -625,8 +628,8 @@ fn debug_panel_stack(
                     } else {
                         section_scrolled.get()
                     };
-                    if uses_shared_sheet_header() {
-                        Some(sheet_header_bg(scrolled))
+                    if uses_shared_header() {
+                        Some(gallery_header_bg(scrolled))
                     } else {
                         (nsh_core::element::os() == Os::Android && scrolled)
                             .then(|| color(theme().background))

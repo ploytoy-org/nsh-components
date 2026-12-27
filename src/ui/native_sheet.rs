@@ -146,7 +146,7 @@ pub enum NativeSheetEvent {
     DetentChange(SheetDetent),
 }
 
-// 只让面板中负责导航栏的主滚动区报告状态，内嵌列表和菜单不参与。
+// 仅页面的主滚动区向标题栏和可选的面板抓手报告状态，内嵌列表和菜单不参与。
 #[derive(Clone, Copy)]
 pub(crate) struct SheetHeaderScroll(pub Signal<bool>);
 

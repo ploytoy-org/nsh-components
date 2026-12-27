@@ -1,5 +1,10 @@
 # 进度与验收
 
+## 2026-12-27 桌面与 Web 普通导航栏
+
+- Gallery 首页、分区和普通详情页的标题栏在顶部使用页面底色，滚动后用 150 ms 过渡到主题背景色。每页独立记录滚动状态，返回时保留目录配色。NativeList、ResizablePanelGroup 等自管布局页面保留固定标题栏。
+- Chromium 实测普通目录和 Dropdown 详情的浅色标题栏由 `#F2F2F7` 变为 `#FFFFFF`，返回目录后仍为白色，滚回顶部恢复浅灰。无界面测试覆盖 macOS、Windows、Linux 和 Web 桌面及手机布局的普通导航、分区面板与深色切换。Gallery 135 项测试、格式、严格 Clippy 与 Web 打包通过。
+
 ## 2026-12-27 Gallery Web 部署与 Sheet 标题栏
 
 - [Gallery Web](release.md#gallery-web) 支持正式版本标签和手动部署到 Cloudflare Pages。工作流通过 actionlint。模拟验证了生产分支选择、缺少 Secret、标签校验及上传参数。未触发 GitHub Actions 或向 Cloudflare 上传。

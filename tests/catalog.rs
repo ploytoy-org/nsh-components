@@ -193,7 +193,16 @@ fn android_gallery_sheet_stretch_matches_page_in_both_themes() {
 }
 
 #[test]
+fn desktop_and_web_headers_follow_the_visible_page() {
+    check_gallery_headers(false);
+}
+
+#[test]
 fn desktop_and_web_sheet_grabber_track_the_visible_page_header() {
+    check_gallery_headers(true);
+}
+
+fn check_gallery_headers(in_sheet: bool) {
     use nsh_core::{MountItem, platform::ColorScheme};
     use std::{
         collections::HashMap,
@@ -228,22 +237,29 @@ fn desktop_and_web_sheet_grabber_track_the_visible_page_header() {
             }
         });
         app.first_render().unwrap();
-        app.press("text:分区嵌套 NativeSheet").unwrap();
+        if in_sheet {
+            app.press("text:分区嵌套 NativeSheet").unwrap();
+        }
         app.press("text:组件示例").unwrap();
         let check = |app: &mut Headless, expected: u32| {
             app.run_for(Duration::from_millis(450)).unwrap();
             let nodes = app.screen().layout_nodes();
             let fills = fills.lock().unwrap();
-            // 抓手底色和紧邻其下的标题栏都应占据整个面板宽度。
-            let grabber = nodes
-                .iter()
-                .find(|n| {
-                    !n.hidden
-                        && n.bounds.size == nsh_core::Size::new(px(400.), px(24.))
-                        && fills.get(&n.id).is_some_and(|c| *c != 0)
-                })
-                .unwrap();
-            let header_y = grabber.bounds.origin.y + grabber.bounds.size.height;
+            // 普通导航栏在窗口顶部，面板导航栏紧邻同色抓手。
+            let header_y = if in_sheet {
+                let grabber = nodes
+                    .iter()
+                    .find(|n| {
+                        !n.hidden
+                            && n.bounds.size == nsh_core::Size::new(px(400.), px(24.))
+                            && fills.get(&n.id).is_some_and(|c| *c != 0)
+                    })
+                    .unwrap();
+                assert_eq!(fills[&grabber.id], expected, "{os:?} {idiom:?}");
+                grabber.bounds.origin.y + grabber.bounds.size.height
+            } else {
+                px(0.)
+            };
             let header = nodes
                 .iter()
                 .find(|n| {
@@ -254,11 +270,7 @@ fn desktop_and_web_sheet_grabber_track_the_visible_page_header() {
                         && fills.get(&n.id).is_some_and(|c| *c != 0)
                 })
                 .unwrap();
-            assert_eq!(
-                (fills[&grabber.id], fills[&header.id]),
-                (expected, expected),
-                "{os:?} {idiom:?}"
-            );
+            assert_eq!(fills[&header.id], expected, "{os:?} {idiom:?}");
         };
         check(&mut app, 0xf2f2f7ff);
         app.scroll("text:ContextMenu", px(130.)).unwrap();
