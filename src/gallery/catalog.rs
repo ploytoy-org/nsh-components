@@ -1,7 +1,7 @@
-//! 组件目录单一数据源：完整覆盖 `nsh-ui` 全部 56 组件 + 本库 9 项专属组件（共 65 项）。
+//! 组件目录单一数据源：完整覆盖 `nsh-ui` 全部 56 组件 + 本库 11 项专属组件（共 67 项）。
 //!
 //! 列表分为两组，每组内部严格按组件名称字母升序排列：
-//! 1. **原生扩展与自定义组件（15 项）**：当前仓库新增或提供平台原生/定制扩展能力的组件。
+//! 1. **原生扩展与自定义组件（17 项）**：当前仓库新增或提供平台原生/定制扩展能力的组件。
 //! 2. **NSH 官方组件（50 项）**：使用 `nsh-ui` 的官方组件。
 
 use super::*;
@@ -38,7 +38,9 @@ pub(super) const GROUPS: &[Group] = &[
             ("select", "Select", "chevron.up.chevron.down"),
             ("slider", "Slider", "slider.horizontal.3"),
             ("switch", "Switch", "switch.2"),
+            ("tab-bar", "TabBar", "dock.rectangle"),
             ("tabs", "Tabs", "square.split.2x1"),
+            ("title-bar", "TitleBar", "menubar.rectangle"),
             ("toaster", "Toaster", "bell.badge"),
         ],
     },
@@ -114,7 +116,7 @@ pub(super) const GROUPS: &[Group] = &[
 
 /// 扁平化目录清单（供测试与外部宿主枚举稳定 key，与 `GROUPS` 顺序保持一致）。
 pub const CATALOG: &[(&str, &str)] = &[
-    // 原生扩展与自定义组件 (15)
+    // 原生扩展与自定义组件 (17)
     ("button", "Button"),
     ("color-picker", "ColorPicker"),
     ("context-menu", "ContextMenu"),
@@ -128,7 +130,9 @@ pub const CATALOG: &[(&str, &str)] = &[
     ("select", "Select"),
     ("slider", "Slider"),
     ("switch", "Switch"),
+    ("tab-bar", "TabBar"),
     ("tabs", "Tabs"),
+    ("title-bar", "TitleBar"),
     ("toaster", "Toaster"),
     // NSH 官方组件 (50)
     ("accordion", "Accordion"),
@@ -189,7 +193,7 @@ pub(super) fn find_title(key: &str) -> Option<&'static str> {
 
 pub(super) fn render(key: &str) -> AnyElement {
     match key {
-        // 原生扩展与自定义组件 (15)
+        // 原生扩展与自定义组件 (17)
         "button" => pages::button::render().into_element(),
         "color-picker" => pages::color_picker::render().into_element(),
         "context-menu" => pages::context_menu::render().into_element(),
@@ -203,7 +207,9 @@ pub(super) fn render(key: &str) -> AnyElement {
         "select" => pages::select::render().into_element(),
         "slider" => pages::slider::render().into_element(),
         "switch" => pages::switch::render().into_element(),
+        "tab-bar" => pages::tab_bar::render().into_element(),
         "tabs" => pages::tabs::render().into_element(),
+        "title-bar" => pages::title_bar::render().into_element(),
         "toaster" => pages::toaster::render().into_element(),
         // NSH 官方组件 (50)
         "accordion" => pages::accordion::render().into_element(),
@@ -275,10 +281,10 @@ mod tests {
         assert_eq!(GROUPS.len(), 2);
         assert_eq!(GROUPS[0].id, "extended");
         assert_eq!(GROUPS[1].id, "official");
-        assert_eq!(GROUPS[0].items.len(), 15);
+        assert_eq!(GROUPS[0].items.len(), 17);
         assert_eq!(GROUPS[1].items.len(), 50);
 
-        for key in ["context-menu", "tabs"] {
+        for key in ["context-menu", "tab-bar", "tabs", "title-bar"] {
             assert!(GROUPS[0].items.iter().any(|item| item.0 == key));
         }
         assert!(GROUPS[1].items.iter().any(|item| item.0 == "nsh-tabs"));

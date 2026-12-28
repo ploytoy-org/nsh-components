@@ -11,6 +11,9 @@ fn public_types_match_upstream() {
     let _: fn(bool) -> nsh_ui::ToggleGroupElement = ui::toggle_group_with_haptics;
     let _: fn() -> ui::TabsElement = ui::tabs;
     let _: fn(bool) -> ui::TabsElement = ui::tabs_with_haptics;
+    let _: fn() -> ui::TabBarElement = ui::tab_bar;
+    let _: fn() -> ui::TitleBarElement = ui::title_bar;
+    let _: fn() -> ui::TitleMenuBarElement = ui::title_menu_bar;
     let _: fn() -> ui::TabsListElement = ui::tabs_list;
     let _: fn() -> ui::TabsTriggerElement = ui::tabs_trigger;
     let _: fn() -> ui::TabsContentElement = ui::tabs_content;

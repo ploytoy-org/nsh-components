@@ -214,6 +214,10 @@ pub mod search_field;
 pub use search_field::*;
 pub mod system_controls;
 pub use system_controls::*;
+pub mod tab_bar;
+pub use tab_bar::*;
+pub mod title_bar;
+pub use title_bar::*;
 
 /// 跨平台应用根窗口：
 /// - 桌面端使用 `nsh_core::element::desktop::window()` 承载窗口标题与多窗口能力；

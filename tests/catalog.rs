@@ -15,10 +15,12 @@ fn distinct_routes() {
         .iter()
         .map(|e| e.0)
         .collect::<std::collections::BTreeSet<_>>();
-    assert_eq!(keys.len(), 65);
-    assert_eq!(gallery::CATALOG.len(), 65);
+    assert_eq!(keys.len(), 67);
+    assert_eq!(gallery::CATALOG.len(), 67);
     for required in [
+        "tab-bar",
         "tabs",
+        "title-bar",
         "nsh-tabs",
         "dropdown",
         "dropdown-menu",
