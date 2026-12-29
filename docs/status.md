@@ -1,5 +1,10 @@
 # 进度与验收
 
+## 2026-12-29 系统删除按钮
+
+- 新增 `SystemButtonStyle::DestructiveGlass`，通过既有按钮 API 使用。iOS 26 起使用玻璃材质，旧版使用普通按钮，启用时文字和图标采用系统红色。
+- Gallery 的 Button 页加入原生删除示例。默认与 Gallery 测试、示例配置、格式、full、示例包检查及严格 Clippy 通过。在消费应用中通过 iOS 18.1 和 26.4.1 模拟器检查启用、禁用、点击及弹窗取消，另在 26.4.1 检查深色外观。未在 iOS 真机、Android 或 macOS 原生控件上验收新样式。
+
 ## 2026-12-28 Web NativeDialog 与 ActionSheet
 
 - Web 的 `ui::show_native_dialog` 复用 AlertDialog 面板、遮罩、主题和响应式按钮。普通确认框与输入框默认禁止点击背景及按 Esc 关闭，ActionSheet 默认允许，两项可分别覆盖。点击按钮保留原始操作 ID，背景或 Esc 关闭返回空操作。

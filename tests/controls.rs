@@ -43,6 +43,8 @@ fn button_actions() {
     assert_eq!(a.screen().count("text:已完成 3 次操作").unwrap(), 1);
     a.press("text:原生点击震动").unwrap();
     assert_eq!(a.screen().count("text:已完成 4 次操作").unwrap(), 1);
+    a.press("text:原生删除").unwrap();
+    assert_eq!(a.screen().count("text:已完成 5 次操作").unwrap(), 1);
     assert!(!a.screen().enabled("role:button[原生禁用]").unwrap());
 }
 

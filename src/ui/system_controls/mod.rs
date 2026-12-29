@@ -98,6 +98,8 @@ pub enum SystemButtonStyle {
     Glass,
     ProminentGlass,
     Filled,
+    /// 破坏性操作。iOS 使用系统红色，材质与 Glass 相同。
+    DestructiveGlass,
 }
 
 #[cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))]
@@ -463,10 +465,19 @@ pub fn system_button_with_size(
     #[cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))]
     if available() {
         let tokens = nsh_ui::theme::theme();
-        return control("button", label, disabled)
+        let destructive = style == SystemButtonStyle::DestructiveGlass;
+        let native_style = if destructive {
+            SystemButtonStyle::Glass
+        } else {
+            style
+        };
+        let button = control("button", label, disabled);
+        #[cfg(target_os = "ios")]
+        let button = button.prop("destructive", nsh_core::JsonValue::from(destructive));
+        return button
             .w(px(size.0))
             .h(px(size.1))
-            .prop("style", nsh_core::JsonValue::from(style as u32))
+            .prop("style", nsh_core::JsonValue::from(native_style as u32))
             .prop("symbol", nsh_core::JsonValue::from(symbol))
             .prop("foreground", || {
                 nsh_core::JsonValue::from(
@@ -493,6 +504,7 @@ pub fn system_button_with_size(
     let variant = match style {
         SystemButtonStyle::Standard => nsh_ui::ButtonVariant::Ghost,
         SystemButtonStyle::Glass => nsh_ui::ButtonVariant::Outline,
+        SystemButtonStyle::DestructiveGlass => nsh_ui::ButtonVariant::Destructive,
         SystemButtonStyle::Filled | SystemButtonStyle::ProminentGlass => {
             nsh_ui::ButtonVariant::Default
         }

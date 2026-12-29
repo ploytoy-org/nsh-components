@@ -70,6 +70,8 @@ Android 两种外观的系统开关默认使用系统选择触感，遵循设备
 
 系统滑块为 0 到 100 的横向单值控件，步长为 0 表示连续，Android 精度为 0.01。区间、竖向或需要结束回调时使用共享滑块。系统按钮在 iOS 默认（`Standard`）使用无背景纯文字 `plainButtonConfiguration`，另提供实心 `Filled`。实心按钮以及 iOS 26 以下回退为实心的 `ProminentGlass` 使用主题 `button-radius`，iOS 26 及以上的 `Glass` 与 `ProminentGlass` 保留系统形状。iOS 26 以下 `Glass` 默认回退为纯文字按钮。可选 SF Symbol 在 UIKit 和 AppKit 上显示。原生控件的标签、禁用参数和按钮配置在创建时传入。
 
+`SystemButtonStyle::DestructiveGlass` 适用于删除等破坏性操作。iOS 启用时用 `UIColor.systemRedColor` 显示文字和 SF Symbol，禁用时交给 UIKit 调色。iOS 26 起使用玻璃材质，旧系统使用普通按钮。macOS 和 Android 的原生后端沿用 Glass 的平台表现，共享按钮回退到 Destructive。新增枚举成员后，下游对 `SystemButtonStyle` 的穷举匹配需要补充分支。
+
 移动端 `system_slider` 默认开启 `SliderHaptics::Auto`。连续滑块的触感档距为 1，步进滑块使用步长且档距至少为 1。只有用户操作使数值跨档时才触发，一次变化跨过多档也只触发一次。外部设值不会触发。iOS 使用 Selection，Android 14 起使用 SEGMENT_FREQUENT_TICK，旧版使用 CLOCK_TICK。实际震感受设备和系统设置影响。
 
 例如 `ui::system_slider_with_haptics("音量", move || volume.get(), 5., false, ui::SliderHaptics::Interval(10.), move |v| volume.set(v))` 每次调节 5，每跨 10 反馈一次。传入 `SliderHaptics::Off` 可关闭组件附加的反馈。

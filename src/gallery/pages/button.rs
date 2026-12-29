@@ -268,6 +268,14 @@ pub fn render() -> impl IntoElement {
                             Some("heart.fill"),
                             increment,
                         ))
+                        .child(ui::system_button_with_size(
+                            "原生删除",
+                            DestructiveGlass,
+                            false,
+                            (120., 44.),
+                            Some("trash"),
+                            increment,
+                        ))
                         .child(ui::system_button("原生禁用", Standard, true, increment))
                         .child(ui::system_button(
                             "原生点击震动",

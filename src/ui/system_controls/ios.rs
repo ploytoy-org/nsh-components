@@ -56,6 +56,7 @@ struct Control {
     style: u64,
     radius: f64,
     disabled: bool,
+    destructive: bool,
     color: Option<Retained<UIColor>>,
     foreground: Option<Retained<UIColor>>,
     action: Retained<UIAction>,
@@ -115,6 +116,7 @@ impl Control {
             style: 0,
             radius: 8.,
             disabled: false,
+            destructive: false,
             color: None,
             foreground: None,
             action,
@@ -161,7 +163,10 @@ impl Control {
                 false,
             ),
         };
-        let icon_color = if uses_accent_fg {
+        let red = (self.destructive && !self.disabled).then(UIColor::systemRedColor);
+        let icon_color = if let Some(red) = red.as_deref() {
+            Some(red)
+        } else if uses_accent_fg {
             self.color.as_deref()
         } else {
             self.foreground.as_deref()
@@ -248,6 +253,10 @@ impl NativeComponent for Control {
             "symbol" => {
                 self.symbol = v.as_str().unwrap_or_default().into();
                 self.configure()
+            }
+            "destructive" => {
+                self.destructive = v == true;
+                self.configure();
             }
             "disabled" => {
                 self.disabled = v == true;

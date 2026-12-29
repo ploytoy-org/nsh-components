@@ -34,6 +34,8 @@ fn actions() -> impl IntoElement {
 }
 ```
 
+删除等操作可使用 `ui::SystemButtonStyle::DestructiveGlass`。iOS 26 起使用玻璃材质和系统红色，旧版 iOS 使用红色文字或图标。禁用时由 UIKit 调色。
+
 iOS Gallery 的 Button 页面底部可切换「延迟内容触摸」，默认开启。
 
 ## 运行示例
