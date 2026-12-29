@@ -322,6 +322,10 @@ pub struct ListModel {
     pub disabled: bool,
     /// 宿主接受导航请求后设置，返回或拒绝时清空。
     pub opened: Option<String>,
+    /// iOS 自适应卡片网格，其他平台保留列表布局。
+    pub cards: bool,
+    /// iOS 底部覆盖区域总高度，单位为点，含系统安全区。
+    pub bottom_clearance: u16,
     pub plain: bool,
     pub square_selection: bool,
     pub color_presentation: ListColorPresentation,

@@ -111,6 +111,8 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
 @property(nonatomic,weak) UIView *focusedInput;
 @property(nonatomic,assign) CGFloat keyboardOverlap;
 @property(nonatomic,assign) CGRect keyboardFrame;
+@property(nonatomic,assign) CGFloat clearance;
+@property(nonatomic,assign) BOOL cards;
 @property(nonatomic,assign) BOOL plain;
 @property(nonatomic,strong) NSHListData *source;
 @property(nonatomic,strong) UIImpactFeedbackGenerator *switchFeedback;
@@ -414,6 +416,14 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
     if (cell.accessoryView) [accessories addObject:NSHTrailingView(cell.accessoryView)];
     cell.accessories = accessories;
     if (disabled) content.textProperties.color = content.secondaryTextProperties.color = UIColor.tertiaryLabelColor;
+    if (self.cards) {
+        UIBackgroundConfiguration *bg = [UIBackgroundConfiguration listGroupedCellConfiguration];
+        bg.cornerRadius = 20;
+        cell.backgroundConfiguration = bg;
+        content.textProperties.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
+        content.textProperties.numberOfLines = 2;
+        content.secondaryTextProperties.numberOfLines = 2;
+    }
     cell.contentConfiguration = content;
     return cell;
 }
@@ -422,6 +432,23 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
     UICollectionViewCompositionalLayout *layout = [[UICollectionViewCompositionalLayout alloc]
         initWithSectionProvider:^NSCollectionLayoutSection *(NSInteger index, id<NSCollectionLayoutEnvironment> environment) {
             NSDictionary *group = [weak.source groupAtIndex:index];
+            if (weak.cards) {
+                CGFloat width = environment.container.effectiveContentSize.width;
+                NSInteger columns = UIContentSizeCategoryIsAccessibilityCategory(environment.traitCollection.preferredContentSizeCategory) ? 1 : MAX(1, MIN(4, floor((width - 20) / 176)));
+                NSCollectionLayoutDimension *full = [NSCollectionLayoutDimension fractionalWidthDimension:1];
+                NSCollectionLayoutSize *size = [NSCollectionLayoutSize sizeWithWidthDimension:full heightDimension:[NSCollectionLayoutDimension estimatedDimension:128]];
+                NSCollectionLayoutItem *item = [NSCollectionLayoutItem itemWithLayoutSize:size];
+                NSCollectionLayoutGroup *line = [NSCollectionLayoutGroup horizontalGroupWithLayoutSize:size subitem:item count:columns];
+                line.interItemSpacing = [NSCollectionLayoutSpacing fixedSpacing:12];
+                NSCollectionLayoutSection *cards = [NSCollectionLayoutSection sectionWithGroup:line];
+                cards.contentInsets = NSDirectionalEdgeInsetsMake(12,16,12,16);
+                cards.interGroupSpacing = 12;
+                if ([group[@"title"] length]) {
+                    NSCollectionLayoutSize *header = [NSCollectionLayoutSize sizeWithWidthDimension:full heightDimension:[NSCollectionLayoutDimension estimatedDimension:40]];
+                    cards.boundarySupplementaryItems = @[[NSCollectionLayoutBoundarySupplementaryItem boundarySupplementaryItemWithLayoutSize:header elementKind:UICollectionElementKindSectionHeader alignment:NSRectAlignmentTop]];
+                }
+                return cards;
+            }
             UICollectionLayoutListConfiguration *config = [[UICollectionLayoutListConfiguration alloc]
                 initWithAppearance:weak.plain ? UICollectionLayoutListAppearancePlain : UICollectionLayoutListAppearanceInsetGrouped];
             if ([group[@"title"] length] || [group[@"headerMenu"] isKindOfClass:NSDictionary.class])
@@ -510,7 +537,7 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
     UIEdgeInsets current = list.contentInset;
     // 自动调整时 UIKit 已经预留了底部安全区，只补足键盘遮住的部分。
     CGFloat automatic = list.adjustedContentInset.bottom - current.bottom;
-    target.bottom = MAX(target.bottom, self.keyboardOverlap - automatic);
+    target.bottom = MAX(target.bottom, MAX(self.clearance, self.keyboardOverlap) - automatic);
     if (fabs(current.top - target.top) < 0.5 && fabs(current.bottom - target.bottom) < 0.5) {
         return;
     }
@@ -900,6 +927,8 @@ void nsh_table_update(NSHListHost *host,const uint8_t *bytes,size_t length) {
         old.emit = NULL;
         host.plain = plain;
     }
+    host.controller.clearance = [model[@"clearance"] doubleValue];
+    host.controller.cards = [model[@"cards"] boolValue];
     [host attach];
     [host.controller update:model];
 }

@@ -180,6 +180,8 @@ pub(super) fn table(
             "sections": sections,
             "opened": m.opened,
             "editing": m.editing,
+            "clearance": m.bottom_clearance,
+            "cards": m.cards,
             "plain": m.plain,
             "dark": nsh_core::element::dark(),
             "color": nsh_core::Color::from(nsh_core::element::color(theme().primary)).0,
