@@ -114,7 +114,13 @@ fn initial_list_model() -> ListModel {
             Section::new("note", "备注")
                 .row(Row::new("note", "工作区备注").input("", true).menu(actions)),
         )
+        .section(Section::new("find", "").row(Row::new("search", "搜索").search("")))
         .section(backup)
+        .section(
+            Section::new("buttons", "按钮")
+                .row(Row::new("save", "保存设置").button())
+                .row(Row::new("restore", "恢复默认设置").button_leading()),
+        )
         .section(Section::new("single", "动态行").row(Row::new("single", "仅一个 Item")));
     #[cfg(target_os = "android")]
     let model = {
@@ -255,7 +261,7 @@ pub(in crate::gallery) fn screens(root: nsh_core::element::NavPage) -> Vec<AnyEl
                 }
                 ListAction::Input(v) => {
                     last.set(format!("已更新{title}"));
-                    if id == "note" {
+                    if matches!(id, "note" | "search") {
                         if let Some(r) = m.row_mut(id) {
                             r.value = v;
                         }

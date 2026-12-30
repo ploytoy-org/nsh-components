@@ -371,8 +371,15 @@ fn row(
     let _ = native_switch;
     let feedback = use_context::<RowFeedback>().unwrap_or_default();
     let disabled = m.disabled || r.disabled || (m.editing && !r.selectable);
+    let alignment = r
+        .button_alignment
+        .filter(|_| !m.editing && r.kind == ListKind::Action);
     let mut label = ui::item_content().gap(px(3.)).child(
         text(r.title.clone())
+            .when(alignment.is_some(), |v| v.text_color(|| theme().primary))
+            .when(alignment == Some(ListButtonAlignment::Center), |v| {
+                v.text_center()
+            })
             .text_size(px(17.))
             .line_height(px(22.)),
     );

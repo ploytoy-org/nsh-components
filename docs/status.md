@@ -1,5 +1,11 @@
 # 进度与验收
 
+## 2026-12-30 NativeList 按钮行与 iOS 导航联动
+
+- 新增 `ListButtonAlignment`。使用 `.button()` 或 `.button_leading()` 以主题色显示居中或起始侧对齐的按钮行，发送 Press 事件。按钮行默认不参加多选，可用 `.selectable(true)` 覆盖。Gallery 已展示两种对齐方式。
+- `NativeListOptions::large_title_collapsed` 反馈 iOS 大标题折叠状态。`.tint_header()` 允许全页列表在 iOS 26 同步导航按钮与系统返回项颜色。修复编辑计数更新时的安全区跳动、快速拖选漏行和搜索行复用影响分组背景的问题。
+- 示例配置 2 项、默认 73 项、Gallery 156 项测试通过，格式、full、示例包与严格 Clippy 检查通过。在消费应用中用 iOS 26.4.1 模拟器核对同组与跨组双向拖选共 24 次，并在 iOS 18.1 模拟器复验三行选择和取消。未验收 iOS 真机及其他平台。
+
 ## 2026-12-29 系统删除按钮
 
 - 新增 `SystemButtonStyle::DestructiveGlass`，通过既有按钮 API 使用。iOS 26 起使用玻璃材质，旧版使用普通按钮，启用时文字和图标采用系统红色。

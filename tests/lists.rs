@@ -1136,3 +1136,43 @@ fn trailing_menu_and_dialog_preserve_row_identity() {
     assert!(!model.accepts("color", &choice));
     assert_eq!(model.press("songs"), Some(ListAction::Select(true)));
 }
+
+#[test]
+fn button_rows_keep_press_semantics_and_alignment() {
+    let mut m = ListModel::default().section(
+        ListSection::new("actions", "")
+            .row(ListRow::new("save", "保存").button())
+            .row(ListRow::new("reset", "还原").button_leading())
+            .row(ListRow::new("disabled", "禁用").button().disabled(true)),
+    );
+    assert_eq!(
+        m.row_mut("save").unwrap().button_alignment,
+        Some(ListButtonAlignment::Center)
+    );
+    assert_eq!(
+        m.row_mut("reset").unwrap().button_alignment,
+        Some(ListButtonAlignment::Leading)
+    );
+    assert!(!m.row_mut("save").unwrap().selectable);
+    assert!(!m.row_mut("reset").unwrap().selectable);
+    assert!(
+        ListRow::new("choice", "选择")
+            .button()
+            .selectable(true)
+            .selectable
+    );
+    assert_eq!(m.press("save"), Some(ListAction::Press));
+    assert_eq!(m.press("reset"), Some(ListAction::Press));
+    assert_eq!(m.press("disabled"), None);
+    assert_eq!(ListRow::new("plain", "普通").button_alignment, None);
+}
+
+#[test]
+fn search_row_is_a_controlled_input() {
+    let m = ListModel::default()
+        .section(ListSection::new("query", "").row(ListRow::new("q", "搜索").search("笔记")));
+    assert!(m.accepts("q", &ListAction::Input("笔".into())));
+    assert_eq!(m.sections[0].rows[0].value, "笔记");
+    assert!(m.sections[0].rows[0].search);
+    assert_eq!(m.press("q"), None);
+}

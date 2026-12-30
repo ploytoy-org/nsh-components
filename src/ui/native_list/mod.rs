@@ -50,6 +50,13 @@ pub enum ListKind {
     Input(bool),
 }
 
+/// 纯按钮行的标题对齐方式。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListButtonAlignment {
+    Center,
+    Leading,
+}
+
 /// 单行模型。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ListRow {
@@ -63,6 +70,8 @@ pub struct ListRow {
     pub picker_dialog: bool,
     pub dialog_title: bool,
     pub kind: ListKind,
+    pub search: bool,
+    pub button_alignment: Option<ListButtonAlignment>,
     pub disabled: bool,
     pub selectable: bool,
     pub checked: bool,
@@ -85,6 +94,8 @@ impl Default for ListRow {
             picker_dialog: false,
             dialog_title: true,
             kind: ListKind::default(),
+            search: false,
+            button_alignment: None,
             disabled: false,
             selectable: false,
             checked: false,
@@ -110,6 +121,21 @@ macro_rules! menu_builder {
 }
 
 impl ListRow {
+    /// 主题色居中按钮，点击发送 Press。
+    pub fn button(mut self) -> Self {
+        self.kind = ListKind::Action;
+        self.selectable = false;
+        self.button_alignment = Some(ListButtonAlignment::Center);
+        self
+    }
+
+    /// 主题色按钮，标题与普通列表行左侧对齐。
+    pub fn button_leading(mut self) -> Self {
+        self = self.button();
+        self.button_alignment = Some(ListButtonAlignment::Leading);
+        self
+    }
+
     pub fn new(id: impl Into<String>, title: impl Into<String>) -> Self {
         Self {
             id: id.into(),
@@ -165,7 +191,15 @@ impl ListRow {
         self
     }
 
+    /// 单行搜索。iOS 使用 UISearchTextField，标题用作占位符，事件沿用 Input。
+    pub fn search(mut self, value: &str) -> Self {
+        self = self.input(value, false);
+        self.search = true;
+        self
+    }
+
     pub fn input(mut self, v: &str, multiline: bool) -> Self {
+        self.search = false;
         self.kind = ListKind::Input(multiline);
         self.value = v.into();
         self.selectable = false;
@@ -464,6 +498,8 @@ pub struct NativeListOptions {
     separator_right: Option<Reactive<Points>>,
     delays: Option<Reactive<bool>>,
     refresh: Option<Box<dyn Fn() -> RefreshTask>>,
+    collapsed: Option<Signal<bool>>,
+    tint_header: bool,
 }
 
 // 仅在透明导航栏下的 Android 页面使用，避免在带工具栏的列表里重复避让。
@@ -477,6 +513,18 @@ fn NavigationInset(cx: Scope<NoEvent>) -> impl IntoElement {
 }
 
 impl NativeListOptions {
+    /// iOS 26 让所属导航页的按钮使用列表主题色，仅用于占满页面的主列表。
+    pub fn tint_header(mut self) -> Self {
+        self.tint_header = true;
+        self
+    }
+
+    /// iOS 原生列表驱动大标题折叠时同步状态，其他平台保留初始值。
+    pub fn large_title_collapsed(mut self, collapsed: Signal<bool>) -> Self {
+        self.collapsed = Some(collapsed);
+        self
+    }
+
     #[cfg(feature = "gallery")]
     pub(crate) fn navigation_page(mut self) -> Self {
         self.navigation_page = true;
@@ -550,7 +598,11 @@ pub fn native_list_with_options(
         separator_right,
         delays,
         refresh,
+        collapsed,
+        tint_header,
     } = options;
+    #[cfg(not(target_os = "ios"))]
+    let _ = (collapsed, tint_header);
     let refreshing = signal(false);
     let on_refresh = refresh.map(|refresh| {
         move || {
@@ -590,7 +642,15 @@ pub fn native_list_with_options(
     };
     #[cfg(target_os = "ios")]
     if !basic {
-        return ios::table(model, send, delays, refreshing, on_refresh, feedback);
+        return ios::table(
+            model,
+            send,
+            delays,
+            refreshing,
+            on_refresh,
+            feedback,
+            (collapsed, tint_header),
+        );
     }
     let make_list = move || {
         let inset = navigation_page && nsh_core::element::os() == nsh_core::platform::Os::Android;

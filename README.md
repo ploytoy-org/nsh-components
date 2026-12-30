@@ -181,6 +181,8 @@ let workspace = ListSection::new("workspace", "工作区")
 
 ### NativeList 编辑、输入和取色
 
+纯按钮行使用 `.button()`（居中）或 `.button_leading()`（靠起始侧），文字跟随主题色，点击发送 `ListAction::Press`。搜索行使用 `.search(value)`，iOS 原生列表显示 `UISearchTextField`，Basic 使用单行输入。两者均通过 `ListAction::Input` 回写。大标题折叠和 iOS 26 导航按钮着色见[列表导航选项](docs/lists.md#导航与按钮行)。
+
 iOS 原生列表在编辑时使用 UIKit 系统多选。可从选择圈单指拖动，也可双指拖动，跨分组连续选择或取消。调用方按行 ID 处理 `ListAction::Select(bool)` 并更新 `selected`。Basic 列表保留点按多选和方形标记。单行输入按完成收起键盘，多行输入保留换行。普通模式下输入、Picker、Dropdown 和 Wheel 行不继承列表或分组的长按菜单，如需额外操作可在该行显式调用 `.menu(...)`。
 
 示例在编辑时提供「全选 / 取消全选」，只统计可选且未禁用的行。普通模式下，除「工作区名称」外的可用行都支持长按或右键菜单。「别名」标题提供恢复默认名称和清空操作，输入区保留文本编辑菜单。

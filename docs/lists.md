@@ -18,6 +18,15 @@ fn settings() -> impl IntoElement {
 }
 ```
 
+## 导航与按钮行
+
+使用稳定的 `Signal<ListModel>` 回写数据。页面在导航栈中存活期间，保留同一个列表实例以维持输入焦点和返回高亮。
+
+- `ListRow::new("save", "保存设置").button()` 使用主题色居中文字，`.button_leading()` 靠起始侧。两者都是 Action 行，点击发送 Press，禁用时不触发。默认不参与编辑多选，可在按钮方法后调用 `.selectable(true)`。对齐方式由 `ListButtonAlignment` 表示。
+- `ListRow::new("query", "搜索笔记").search(&query)` 在 iOS 原生列表使用 UISearchTextField，标题用作占位符和辅助功能标签。Basic 回退单行输入。按稳定 ID 处理 Input 事件，更新该行的 value。直接构造 ListRow 时可用 `..Default::default()` 补齐 search 和 button_alignment。
+- 全页主列表可通过 `native_list_with_options` 传入 `NativeListOptions::default().large_title_collapsed(collapsed).tint_header()`。在 iOS 上，`collapsed` 是初值为 false 的 `Signal<bool>`，可据此隐藏折叠时的快捷操作。`tint_header()` 让 iOS 26 导航页两侧按钮与组件创建的系统返回项跟随主题色。旧版 iOS 仍使用导航栏本身的 tint。嵌入式列表默认不改导航项。
+- iOS 编辑多选保留系统手势。选择圈单指跨行拖动时，抬手按起点和终点补齐区间，跳过禁用或不可选行。卡片保持系统点选。同一轮的变更按行 ID 合并，宿主仍逐行接收 Select 并更新 selected。
+
 ## Gallery 操作入口
 
 示例顶部「选项」使用 [Dropdown](menus.md) 的文字和双箭头触发器。Android 的复选框跟随应用主色。开关按显示、交互和限制分组，Basic 专属项只在 Basic 模式出现。即使禁用了列表，仍能从顶部菜单恢复。

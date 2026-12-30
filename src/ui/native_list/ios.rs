@@ -82,6 +82,7 @@ pub(super) fn table(
     refreshing: Signal<bool>,
     on_refresh: Option<impl Fn() + 'static>,
     feedback: RowFeedback,
+    (collapsed, tint_header): (Option<Signal<bool>>, bool),
 ) -> AnyElement {
     let revision = signal(0u32);
     let picking_color = signal(None::<(String, [f32; 4])>);
@@ -135,6 +136,8 @@ pub(super) fn table(
                         json!({
                             "id": r.id,
                             "title": r.title,
+                            "search": r.search && r.kind == ListKind::Input(false) && !m.editing,
+                            "button": r.button_alignment.filter(|_| !m.editing && r.kind == ListKind::Action).map(|a| a == ListButtonAlignment::Center),
                             "subtitle": r.subtitle,
                             "value": r.value,
                             "symbol": r.symbol,
@@ -173,6 +176,8 @@ pub(super) fn table(
             .collect::<Vec<_>>();
         json!({
             "revision": revision.get(),
+            "tintHeader": tint_header,
+            "watchTitle": collapsed.is_some(),
             "notifyActivation": feedback.0.is_some(),
             "delaysContentTouches": delays.as_ref().map(Reactive::get),
             "refreshable": refreshable && !m.disabled && !m.editing,
@@ -190,6 +195,21 @@ pub(super) fn table(
 
     let receive = move |e: &nsh_core::element::NativeEvent| {
         let v = &e.data;
+        if v.as_array().is_some_and(|a| a.len() == 2) && v[0] == "largeTitle" {
+            if let Some(state) = collapsed {
+                state.set(v[1] == true);
+            }
+            return;
+        }
+        if v.as_array().is_some_and(|a| a.len() == 2) && v[0] == "selection" {
+            if let Some(changes) = v[1].as_object() {
+                for (key, value) in changes {
+                    send(key, ListAction::Select(value == true));
+                }
+                revision.update(|n| *n = n.wrapping_add(1));
+            }
+            return;
+        }
         if v == "refresh" {
             if let Some(refresh) = &on_refresh {
                 refresh();
