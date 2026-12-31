@@ -181,3 +181,93 @@ void NSHNavHeaderAnchorDetach(UIView *view) {
     anchor.detached = YES;
     [anchor stopObserving];
 }
+
+@interface NSHNavHeaderVisibilityView : UIView
+@property(nonatomic, assign) BOOL headerHidden;
+@property(nonatomic, assign) BOOL detached;
+@property(nonatomic, weak) UINavigationBar *appliedBar;
+@end
+
+@implementation NSHNavHeaderVisibilityView
+- (void)dealloc {
+    [self restoreBar];
+}
+
+- (UIViewController *)navigationContentController {
+    UIResponder *owner = self.nextResponder;
+    while (owner && ![owner isKindOfClass:UIViewController.class]) {
+        owner = owner.nextResponder;
+    }
+    UIViewController *vc = (UIViewController *)owner;
+    while (vc && vc.parentViewController
+           && ![vc.parentViewController isKindOfClass:UINavigationController.class]
+           && ![vc.parentViewController isKindOfClass:UITabBarController.class]) {
+        vc = vc.parentViewController;
+    }
+    return (vc && vc.navigationController) ? vc : nil;
+}
+
+- (void)restoreBar {
+    UINavigationBar *bar = self.appliedBar;
+    if (!bar) return;
+    self.appliedBar = nil;
+    bar.userInteractionEnabled = YES;
+    if (bar.alpha < 0.999) {
+        [UIView animateWithDuration:0.18
+                              delay:0
+                            options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionCurveEaseOut
+                         animations:^{ bar.alpha = 1.0; }
+                         completion:nil];
+    }
+}
+
+- (void)applyAnimated:(BOOL)animated {
+    if (self.detached || !self.window) return;
+    UIViewController *page = [self navigationContentController];
+    UINavigationBar *bar = page.navigationController.navigationBar;
+    if (!bar) return;
+    if (self.headerHidden && bar.topItem != page.navigationItem) return;
+    self.appliedBar = bar;
+    CGFloat targetAlpha = self.headerHidden ? 0.0 : 1.0;
+    bar.userInteractionEnabled = !self.headerHidden;
+    if (animated) {
+        [UIView animateWithDuration:0.22
+                              delay:0
+                            options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionCurveEaseInOut
+                         animations:^{ bar.alpha = targetAlpha; }
+                         completion:nil];
+    } else {
+        bar.alpha = targetAlpha;
+    }
+}
+
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    if (!self.window) {
+        [self restoreBar];
+        return;
+    }
+    [self applyAnimated:NO];
+}
+@end
+
+UIView *NSHNavHeaderVisibilityAnchor(void) {
+    NSHNavHeaderVisibilityView *anchor = [NSHNavHeaderVisibilityView new];
+    anchor.userInteractionEnabled = NO;
+    return anchor;
+}
+
+void NSHNavHeaderVisibilityUpdate(UIView *view, BOOL hidden) {
+    if (![view isKindOfClass:NSHNavHeaderVisibilityView.class]) return;
+    NSHNavHeaderVisibilityView *anchor = (NSHNavHeaderVisibilityView *)view;
+    if (anchor.headerHidden == hidden && anchor.appliedBar != nil) return;
+    anchor.headerHidden = hidden;
+    [anchor applyAnimated:YES];
+}
+
+void NSHNavHeaderVisibilityDetach(UIView *view) {
+    if (![view isKindOfClass:NSHNavHeaderVisibilityView.class]) return;
+    NSHNavHeaderVisibilityView *anchor = (NSHNavHeaderVisibilityView *)view;
+    anchor.detached = YES;
+    [anchor restoreBar];
+}

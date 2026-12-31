@@ -35,6 +35,7 @@ fn ios_components(c: &nsh_platform_ios::Components) {
 #[nsh_core::element::native_components(android)]
 fn android_components(c: &nsh::Components) {
     ui::system_controls::register_android(c);
+    ui::nav_header::register_android(c);
     ui::native_toast::register_android(c);
     ui::native_sheet::register_android(c);
     ui::native_select::register_android(c);

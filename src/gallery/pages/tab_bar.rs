@@ -1,9 +1,9 @@
 use crate::{
-    gallery::{GalleryPageBack, note, page_bg, row, section, section_desc},
+    gallery::{GalleryHeaderState, note, page_bg, row, section, section_desc},
     theme::theme,
-    ui::{self, GlassEffect, TabBarItem, TabIcon, TabLabelVisibility},
+    ui::{self, TabBarItem, TabIcon, TabLabelVisibility},
 };
-use nsh_core::{element::color, prelude::*};
+use nsh_core::prelude::*;
 use std::time::Instant;
 
 const DOC_SVG: &str = "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z'/><path d='M14 2v6h6'/></svg>";
@@ -11,11 +11,19 @@ const SEARCH_SVG: &str = "<svg viewBox='0 0 24 24' fill='none' stroke='currentCo
 const FOLDER_SVG: &str = "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z'/></svg>";
 const SETTINGS_SVG: &str = "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><circle cx='12' cy='12' r='3'/><path d='M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z'/></svg>";
 
-const HEADER_BAR_HEIGHT: f32 = 48.0;
 const HEADER_HIDE_VELOCITY_PX_PER_SEC: f32 = 700.0;
 const HEADER_HIDE_ACCUM_PX: f32 = 56.0;
 const HEADER_REVEAL_DELTA_PX: f32 = 4.0;
 const HEADER_BOTTOM_GUARD_PX: f32 = 24.0;
+const HEADER_TOP_THRESHOLD_PX: f32 = 12.0;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AutoHideMode {
+    /// 上滑即现：下滑隐藏，任意位置回滑即刻恢复，底部回弹防误触。
+    RevealOnScrollUp,
+    /// 回顶显示：离开顶部即隐藏，仅滑回顶部时重新显示。
+    RevealAtTopOnly,
+}
 
 #[derive(Clone, Copy)]
 struct ScrollSample {
@@ -25,121 +33,6 @@ struct ScrollSample {
     down_accum: f32,
 }
 
-fn floating_pill_bg() -> Hsla {
-    color(AdaptiveColor::new(rgb(0xffffff), rgb(0x1c1c1e))).opacity(0.86)
-}
-
-#[derive(Debug, Clone, PartialEq, Props)]
-struct AutoHideHeaderProps {
-    hidden: Prop<bool>,
-}
-
-/// 悬浮叠层顶栏（参考 lonanote_rn `EditorHeader` 方案）：
-/// 原生导航栏静态隐藏，顶栏以绝对定位叠层覆盖在滚动视图上方，隐显仅做 GPU `translateY + opacity`
-/// 变换，不改变滚动视图高度与 `contentInset`，从而彻底消除 Android 抖动与 iOS 布局跳动。
-#[component]
-fn AutoHideHeader(props: AutoHideHeaderProps, cx: Scope<NoEvent>) -> impl IntoElement {
-    let on_back = use_context::<GalleryPageBack>().map(|ctx| ctx.0);
-    let anim = animated_value(0.0_f32);
-    let ios26 = ui::ios_glass_available();
-
-    effect(move || {
-        let hidden = props.hidden.get();
-        anim.timing(if hidden { 1.0 } else { 0.0 }, 220.0, Easing::EaseInOut);
-    });
-
-    let back_pill = on_back.map(|back| {
-        let surface = if ios26 {
-            ui::glass_effect(GlassEffect::Regular, true).rounded_full()
-        } else {
-            view()
-                .rounded_full()
-                .bg(floating_pill_bg)
-                .border_1()
-                .border_color(|| theme().border.opacity(0.55))
-        };
-        surface.size(px(38.)).items_center().justify_center().child(
-            ui::button()
-                .variant(ui::ButtonVariant::Ghost)
-                .icon_only(true)
-                .w_full()
-                .h_full()
-                .rounded_full()
-                .accessibility_label("返回")
-                .on_press(move |_: &_| back())
-                .child(
-                    nsh_ui::icon()
-                        .name(nsh_ui::IconName::ChevronLeft)
-                        .w(px(22.))
-                        .h(px(22.))
-                        .text_color(|| theme().primary),
-                ),
-        )
-    });
-
-    let title_pill = {
-        let surface = if ios26 {
-            ui::glass_effect(GlassEffect::Regular, false).rounded_full()
-        } else {
-            view()
-                .rounded_full()
-                .bg(floating_pill_bg)
-                .border_1()
-                .border_color(|| theme().border.opacity(0.55))
-        };
-        surface
-            .h(px(38.))
-            .px(px(16.))
-            .items_center()
-            .justify_center()
-            .child(
-                text("TabBar")
-                    .text_size(px(16.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(|| theme().foreground),
-            )
-    };
-
-    view()
-        .absolute()
-        .top(px(0.))
-        .left(px(0.))
-        .right(px(0.))
-        .pt(move || cx.insets().top + px(4.))
-        .pb(px(6.))
-        .px(px(14.))
-        .pointer_events(move || {
-            if props.hidden.get() {
-                PointerEvents::None
-            } else {
-                PointerEvents::BoxNone
-            }
-        })
-        .bind_translate_y(&anim.interpolate(&[0.0, 1.0], &[0.0, -96.0]))
-        .bind_opacity(&anim.interpolate(&[0.0, 1.0], &[1.0, 0.0]))
-        .child(
-            view()
-                .relative()
-                .h(px(HEADER_BAR_HEIGHT))
-                .w_full()
-                .flex_row()
-                .items_center()
-                .justify_center()
-                .pointer_events(PointerEvents::BoxNone)
-                .child(
-                    view()
-                        .absolute()
-                        .left(px(0.))
-                        .top(px(0.))
-                        .bottom(px(0.))
-                        .justify_center()
-                        .pointer_events(PointerEvents::BoxNone)
-                        .child(back_pill),
-                )
-                .child(title_pill),
-        )
-}
-
 #[derive(Debug, Clone, PartialEq, Props)]
 struct TabBarDemoBodyProps {
     children: Prop<Children>,
@@ -147,9 +40,17 @@ struct TabBarDemoBodyProps {
 
 #[component]
 fn TabBarDemoBody(props: TabBarDemoBodyProps, cx: Scope<NoEvent>) -> impl IntoElement {
-    // 顶部留白恒定为安全区 + 悬浮顶栏高度，隐显顶栏时绝不改变 Scroll 内容坐标系。
+    // 锁定可见状态下的最大顶部安全区（状态栏 + 透明导航栏高度）：
+    // 同步隐藏状态栏时系统 insets.top 会减小，保持顶部留白恒定可彻底避免 Scroll 内容跳动。
+    let stable_top = signal(0.0_f32);
+    effect(move || {
+        let top = cx.insets().top.0;
+        if top > stable_top.get_untracked() {
+            stable_top.set(top);
+        }
+    });
     view()
-        .pt(move || cx.insets().top + px(HEADER_BAR_HEIGHT + 16.))
+        .pt(move || px(stable_top.get()) + px(12.))
         .px_4()
         .pb(px(120.))
         .gap_4()
@@ -162,15 +63,35 @@ pub fn render() -> impl IntoElement {
     let hide_labels = signal(false);
     let hidden = signal(false);
     let fallback_mode = signal(!ui::uses_native_tab_bar());
-    let auto_hide_enabled = signal(false);
-    let header_hidden = signal(false);
+    // 默认开启滚动自动隐藏顶栏。
+    let auto_hide_enabled = signal(true);
+    let hide_mode = signal(AutoHideMode::RevealOnScrollUp);
+    let sync_status_bar = signal(false);
+    let header_state = use_context::<GalleryHeaderState>().unwrap_or_else(|| GalleryHeaderState {
+        hidden: signal(false),
+        status_bar_hidden: signal(false),
+    });
+    let header_hidden = header_state.hidden;
+    let status_bar_hidden = header_state.status_bar_hidden;
     let sample = stored(None::<ScrollSample>);
 
     effect(move || {
         if !auto_hide_enabled.get() {
             sample.replace(None);
             header_hidden.set(false);
+            status_bar_hidden.set(false);
         }
+    });
+    effect(move || {
+        let should_hide_status =
+            auto_hide_enabled.get() && sync_status_bar.get() && header_hidden.get();
+        if status_bar_hidden.get_untracked() != should_hide_status {
+            status_bar_hidden.set(should_hide_status);
+        }
+    });
+    nsh_core::element::cleanup(move || {
+        header_hidden.set(false);
+        status_bar_hidden.set(false);
     });
 
     let current_name = move || {
@@ -219,7 +140,7 @@ pub fn render() -> impl IntoElement {
                         .text_size(px(15.)),
                 )
                 .child(
-                    text("开启「滚动自动隐藏顶栏」后，向下滑动平滑收起悬浮顶栏，向上回滑或回顶立即恢复，不引起布局跳动。")
+                    text("默认已开启滚动隐藏顶栏：支持「上滑即现」与「回顶显示」两种模式，并可同步隐藏系统状态栏。")
                         .text_size(px(12.))
                         .text_color(|| theme().muted_foreground),
                 ),
@@ -234,6 +155,15 @@ pub fn render() -> impl IntoElement {
                 sample.replace(None);
                 return;
             }
+            if hide_mode.get_untracked() == AutoHideMode::RevealAtTopOnly {
+                sample.replace(None);
+                let should_hide = y > HEADER_TOP_THRESHOLD_PX;
+                if header_hidden.get_untracked() != should_hide {
+                    header_hidden.set(should_hide);
+                }
+                return;
+            }
+
             let now = Instant::now();
             let max_offset = (event.content_size.height.0 - event.size.height.0).max(0.0);
             let near_bottom = max_offset > 0.0 && (max_offset - y) <= HEADER_BOTTOM_GUARD_PX;
@@ -266,12 +196,11 @@ pub fn render() -> impl IntoElement {
             let elapsed_s = now.saturating_duration_since(prev.timestamp).as_secs_f32();
             if distance < -HEADER_REVEAL_DELTA_PX {
                 // 底部回弹不误触发顶栏恢复。
-                let next_accum = 0.0;
                 sample.replace(Some(ScrollSample {
                     offset_y: y,
                     timestamp: now,
                     near_bottom,
-                    down_accum: next_accum,
+                    down_accum: 0.0,
                 }));
                 if !(prev.near_bottom && near_bottom) && header_hidden.get_untracked() {
                     header_hidden.set(false);
@@ -313,7 +242,7 @@ pub fn render() -> impl IntoElement {
                 .child(
                     section_desc(
                         "跨平台底部导航栏与顶栏隐藏",
-                        "底栏固定贴在页面最底部。顶栏采用绝对定位悬浮叠层，通过位移与透明度平滑隐藏，避免滚动中触发布局跳动或抖动。",
+                        "默认开启滚动隐藏顶栏：iOS 26+ 保留系统液态玻璃返回按钮与可交互标题胶囊，iOS 26 以下与 Android 使用半透明圆底悬浮返回按钮；可切换「上滑即现 / 回顶显示」并同步隐藏状态栏。",
                     )
                     .child(
                         ui::card_content()
@@ -327,24 +256,32 @@ pub fn render() -> impl IntoElement {
                                     .child(
                                         text(move || {
                                             format!(
-                                                "当前页签：{}（下标 {}）· 顶栏：{}",
+                                                "当前页签：{} · 顶栏：{} · 状态栏：{}",
                                                 current_name(),
-                                                selected.get(),
                                                 if header_hidden.get() {
+                                                    "已隐藏"
+                                                } else {
+                                                    "已显示"
+                                                },
+                                                if status_bar_hidden.get() {
                                                     "已隐藏"
                                                 } else {
                                                     "已显示"
                                                 }
                                             )
                                         })
-                                        .text_size(px(15.))
+                                        .text_size(px(14.))
                                         .font_weight(FontWeight::SEMIBOLD),
                                     )
                                     .child(note(move || {
+                                        let mode_desc = match hide_mode.get() {
+                                            AutoHideMode::RevealOnScrollUp => "上滑即现",
+                                            AutoHideMode::RevealAtTopOnly => "回顶显示",
+                                        };
                                         if fallback_mode.get() {
-                                            "当前样式：跨平台胶囊回退底栏（底栏内横向拖动不触发侧滑返回）"
+                                            format!("底栏：胶囊回退 · 隐藏模式：{mode_desc}")
                                         } else {
-                                            "当前样式：系统原生 TabBar（贴底叠层显示）"
+                                            format!("底栏：系统原生 · 隐藏模式：{mode_desc}")
                                         }
                                     })),
                             )
@@ -382,7 +319,87 @@ pub fn render() -> impl IntoElement {
                                 )
                             })
                             .child(
+                                ui::tabs()
+                                    .value(move || {
+                                        Some(
+                                            match hide_mode.get() {
+                                                AutoHideMode::RevealOnScrollUp => "scroll-up",
+                                                AutoHideMode::RevealAtTopOnly => "top-only",
+                                            }
+                                            .into(),
+                                        )
+                                    })
+                                    .on_change(move |mode: &SharedString| {
+                                        let next = if mode.as_str() == "top-only" {
+                                            AutoHideMode::RevealAtTopOnly
+                                        } else {
+                                            AutoHideMode::RevealOnScrollUp
+                                        };
+                                        sample.replace(None);
+                                        hide_mode.set(next);
+                                    })
+                                    .child(
+                                        ui::tabs_list()
+                                            .size(ui::Size::Sm)
+                                            .accessibility_label("顶栏隐藏模式")
+                                            .child(
+                                                ui::tabs_trigger()
+                                                    .value("scroll-up")
+                                                    .child("上滑即现"),
+                                            )
+                                            .child(
+                                                ui::tabs_trigger()
+                                                    .value("top-only")
+                                                    .child("回顶显示"),
+                                            ),
+                                    ),
+                            )
+                            .child(
                                 row()
+                                    .child(
+                                        ui::button()
+                                            .variant(move || {
+                                                if auto_hide_enabled.get() {
+                                                    ui::ButtonVariant::Default
+                                                } else {
+                                                    ui::ButtonVariant::Outline
+                                                }
+                                            })
+                                            .size(ui::Size::Sm)
+                                            .on_press(move |_: &ui::PressEvent| {
+                                                auto_hide_enabled.update(|v| *v = !*v);
+                                            })
+                                            .child(text(move || {
+                                                if auto_hide_enabled.get() {
+                                                    "滚动隐藏顶栏：开"
+                                                } else {
+                                                    "滚动隐藏顶栏：关"
+                                                }
+                                            })),
+                                    )
+                                    .child(
+                                        ui::button()
+                                            .variant(move || {
+                                                if auto_hide_enabled.get() && sync_status_bar.get()
+                                                {
+                                                    ui::ButtonVariant::Default
+                                                } else {
+                                                    ui::ButtonVariant::Outline
+                                                }
+                                            })
+                                            .disabled(move || !auto_hide_enabled.get())
+                                            .size(ui::Size::Sm)
+                                            .on_press(move |_: &ui::PressEvent| {
+                                                sync_status_bar.update(|v| *v = !*v);
+                                            })
+                                            .child(text(move || {
+                                                if sync_status_bar.get() {
+                                                    "同步隐藏状态栏：开"
+                                                } else {
+                                                    "同步隐藏状态栏：关"
+                                                }
+                                            })),
+                                    )
                                     .child(
                                         ui::button()
                                             .variant(ui::ButtonVariant::Secondary)
@@ -426,27 +443,6 @@ pub fn render() -> impl IntoElement {
                                                     "显示底栏"
                                                 } else {
                                                     "隐藏底栏"
-                                                }
-                                            })),
-                                    )
-                                    .child(
-                                        ui::button()
-                                            .variant(move || {
-                                                if auto_hide_enabled.get() {
-                                                    ui::ButtonVariant::Default
-                                                } else {
-                                                    ui::ButtonVariant::Outline
-                                                }
-                                            })
-                                            .size(ui::Size::Sm)
-                                            .on_press(move |_: &ui::PressEvent| {
-                                                auto_hide_enabled.update(|v| *v = !*v);
-                                            })
-                                            .child(text(move || {
-                                                if auto_hide_enabled.get() {
-                                                    "关闭滚动隐藏顶栏"
-                                                } else {
-                                                    "开启滚动隐藏顶栏"
                                                 }
                                             })),
                                     ),
@@ -505,6 +501,5 @@ pub fn render() -> impl IntoElement {
         .bg(page_bg)
         .text_color(|| theme().foreground)
         .child(content)
-        .child(auto_hide_header().hidden(header_hidden))
         .child(bottom)
 }

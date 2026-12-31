@@ -168,7 +168,13 @@ fn search_bar_modes_filtering_and_toolbar_pages_work() {
     toolbar.wait_for("text:恢复「字形」分组").unwrap();
 
     let mut tab_bar = render::<TabBarPage>();
-    tab_bar.wait_for("text:开启滚动隐藏顶栏").unwrap();
-    tab_bar.press("text:开启滚动隐藏顶栏").unwrap();
-    tab_bar.wait_for("text:关闭滚动隐藏顶栏").unwrap();
+    tab_bar.wait_for("text:滚动隐藏顶栏：开").unwrap();
+    tab_bar.press("text:同步隐藏状态栏：关").unwrap();
+    tab_bar.wait_for("text:同步隐藏状态栏：开").unwrap();
+    tab_bar.press("text:回顶显示").unwrap();
+    tab_bar
+        .wait_for("text:底栏：胶囊回退 · 隐藏模式：回顶显示")
+        .unwrap();
+    tab_bar.press("text:滚动隐藏顶栏：开").unwrap();
+    tab_bar.wait_for("text:滚动隐藏顶栏：关").unwrap();
 }

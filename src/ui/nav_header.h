@@ -8,3 +8,8 @@ void NSHSyncNavigationHeaderTint(UIViewController *page, UIColor *color, BOOL ti
 UIView *NSHNavHeaderAnchor(void) NS_RETURNS_RETAINED;
 void NSHNavHeaderAnchorUpdate(UIView *view, uint32_t rgba);
 void NSHNavHeaderAnchorDetach(UIView *view);
+
+// 零尺寸导航栏隐显锚点：仅调整 UINavigationBar 的 alpha 与交互性，不改变 isHidden 与滚动 inset。
+UIView *NSHNavHeaderVisibilityAnchor(void) NS_RETURNS_RETAINED;
+void NSHNavHeaderVisibilityUpdate(UIView *view, BOOL hidden);
+void NSHNavHeaderVisibilityDetach(UIView *view);

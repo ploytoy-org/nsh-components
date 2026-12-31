@@ -2,7 +2,7 @@
 //! - 对标 VidHub / iOS 26 搜索交互：圆角胶囊搜索框（前置放大镜 + 占位符 + 实心圆底白叉内联清除按钮），
 //!   聚焦时右侧平滑出现独立圆形 `×` 收起按钮（可通过 [`SearchBar::show_cancel_on_focus`] 关闭；只挂载右侧按钮，不重建输入框）；
 //! - 支持三种定位模式（[`SearchBarPlacement`]）：
-//!   - `Inline`：常规流内联搜索栏（iOS 26+ 采用柔和中性胶囊表面，避免未聚焦时液态玻璃过重）；
+//!   - `Inline`：常规流内联搜索栏（iOS 26+ 未聚焦采用柔和中性胶囊表面，聚焦时通过双层背景交叉淡入为液态玻璃材质，不重建输入框）；
 //!   - `FloatingTop`：顶部悬浮玻璃胶囊，自动避让 `cx.insets().top`；
 //!   - `FloatingBottom`：底部悬浮玻璃胶囊，基于 [`ui::keyboard_avoiding_bar`] 自动跟随键盘与安全区升降；
 //! - 内联清除按钮采用非聚焦触控目标，避免点击时抢占输入框焦点或先收起键盘。
@@ -64,7 +64,7 @@ impl SearchBar {
         self
     }
 
-    /// 在 iOS 26+ 悬浮模式下是否使用系统液态玻璃表面（默认 `true`；内联模式自动保持轻盈的中性胶囊表面）。
+    /// 在 iOS 26+ 上是否使用系统液态玻璃表面（默认 `true`：`Inline` 聚焦时渐变为玻璃，`FloatingTop`/`FloatingBottom` 常驻玻璃）。
     pub fn glass(mut self, enabled: bool) -> Self {
         self.glass = enabled;
         self
@@ -101,50 +101,25 @@ impl SearchBar {
     }
 }
 
-fn ios26_inline_fill(focused: bool) -> Hsla {
-    if focused {
-        color(AdaptiveColor::new(rgb(0xfafafc), rgb(0x2c2c2e)))
-    } else {
-        color(AdaptiveColor::new(rgb(0xededf0), rgb(0x1f1f22)))
-    }
+fn ios26_unfocused_fill() -> Hsla {
+    color(AdaptiveColor::new(rgb(0xededf0), rgb(0x1f1f22)))
 }
 
-fn pill_surface(
-    placement: SearchBarPlacement,
-    use_glass: bool,
-    ios26: bool,
-    circular: bool,
-    focused: Signal<bool>,
-) -> View {
-    let floating = placement != SearchBarPlacement::Inline;
-    if floating && use_glass && ios26 {
-        let v = ui::glass_effect(GlassEffect::Regular, true).rounded_full();
-        if circular {
-            v.items_center().justify_center()
-        } else {
-            v
-        }
-    } else if ios26 {
-        // iOS 26+ 内联形态采用轻盈的中性胶囊表面（类似 VidHub），避免未聚焦时液态玻璃高光过重。
-        view()
+fn cancel_pill_surface(use_glass: bool, ios26: bool) -> View {
+    if use_glass && ios26 {
+        // 右侧收起按钮仅在聚焦态出现，iOS 26+ 统一采用液态玻璃圆钮（对标 VidHub）。
+        ui::glass_effect(GlassEffect::Regular, true)
             .rounded_full()
-            .bg(move || ios26_inline_fill(focused.get()))
-            .border_1()
-            .border_color(move || {
-                if focused.get() {
-                    theme().border.opacity(0.5)
-                } else {
-                    theme().border.opacity(0.25)
-                }
-            })
-            .when(circular, |v| v.items_center().justify_center())
+            .items_center()
+            .justify_center()
     } else {
         view()
             .rounded_full()
             .bg(|| theme().card)
             .border_1()
             .border_color(|| theme().border.opacity(0.75))
-            .when(circular, |v| v.items_center().justify_center())
+            .items_center()
+            .justify_center()
     }
 }
 
@@ -212,6 +187,23 @@ impl IntoElement for SearchBar {
             }
         });
 
+        // iOS 26+ 内联形态聚焦时，底层双背景平滑从柔和浅灰切换为液态玻璃，绝不重建输入框。
+        let focus_mounted = stored(false);
+        let focus_anim = animated_value(0.0_f32);
+        effect(move || {
+            let is_focused = focused.get();
+            if !focus_mounted.get() {
+                focus_mounted.replace(true);
+                focus_anim.set(if is_focused { 1.0 } else { 0.0 });
+                return;
+            }
+            if ios26 {
+                focus_anim.spring(if is_focused { 1.0 } else { 0.0 }, Spring::new(260.0));
+            } else {
+                focus_anim.set(if is_focused { 1.0 } else { 0.0 });
+            }
+        });
+
         // 内联清除按钮出现/消失的轻柔缩放淡入动画（对标 VidHub）。
         let has_clear = computed(move || !disabled && !query.get().is_empty());
         let clear_mounted = stored(false);
@@ -226,16 +218,22 @@ impl IntoElement for SearchBar {
             clear_anim.timing(if visible { 1.0 } else { 0.0 }, 150.0, Easing::EaseOut);
         });
 
-        let pill_height = if ios26 { px(38.) } else { px(44.) };
-        let input_height = if ios26 { px(32.) } else { px(36.) };
-        let search_icon_size = if ios26 { px(16.) } else { px(18.) };
-        let cancel_icon_size = if ios26 { px(17.) } else { px(20.) };
+        // iOS 26+ 对齐原生 44pt 液态玻璃按钮与 VidHub 搜索框体量（46pt 高 + 17pt 字体 + 19pt 图标），
+        // 避免液态玻璃内收边让搜索栏显得偏瘦；iOS 26 以下与 Android 保持现有 44pt 比例。
+        let pill_height = if ios26 { px(46.) } else { px(44.) };
+        let input_height = px(36.);
+        let text_size = if ios26 { px(17.) } else { px(16.) };
+        let search_icon_size = if ios26 { px(19.) } else { px(18.) };
+        let cancel_icon_size = px(20.);
+        let clear_hit_size = if ios26 { px(30.) } else { px(28.) };
+        let clear_badge_size = if ios26 { px(20.) } else { px(18.) };
+        let clear_icon_size = if ios26 { px(12.) } else { px(11.) };
 
         let input_el = nsh_core::element::input()
             .flex_1()
             .min_w(px(0.))
             .h(input_height)
-            .text_size(px(16.))
+            .text_size(text_size)
             .text_color(|| theme().foreground)
             .placeholder(placeholder.to_string())
             .label(placeholder)
@@ -258,8 +256,8 @@ impl IntoElement for SearchBar {
         let clear_btn = {
             let on_clear = on_clear.clone();
             view()
-                .w(px(28.))
-                .h(px(28.))
+                .w(clear_hit_size)
+                .h(clear_hit_size)
                 .mr(px(-4.))
                 .items_center()
                 .justify_center()
@@ -286,7 +284,7 @@ impl IntoElement for SearchBar {
                 })
                 .child(
                     view()
-                        .size(px(18.))
+                        .size(clear_badge_size)
                         .rounded_full()
                         .bg(|| theme().foreground.opacity(0.75))
                         .items_center()
@@ -294,22 +292,20 @@ impl IntoElement for SearchBar {
                         .child(
                             nsh_ui::icon()
                                 .name(nsh_ui::IconName::X)
-                                .w(px(11.))
-                                .h(px(11.))
+                                .w(clear_icon_size)
+                                .h(clear_icon_size)
                                 .text_color(|| theme().background),
                         ),
                 )
         };
 
-        let pill = pill_surface(placement, use_glass, ios26, false, focused)
-            .flex_1()
-            .min_w(px(0.))
-            .h(pill_height)
-            .px(if ios26 { px(12.) } else { px(14.) })
+        let pill_inner = view()
+            .w_full()
+            .h_full()
+            .px(if ios26 { px(16.) } else { px(14.) })
             .flex_row()
             .items_center()
-            .gap(if ios26 { px(7.) } else { px(8.) })
-            .when(disabled, |v| v.opacity(0.5_f32))
+            .gap(if ios26 { px(9.) } else { px(8.) })
             .child(
                 nsh_ui::icon()
                     .name(nsh_ui::IconName::Search)
@@ -320,9 +316,70 @@ impl IntoElement for SearchBar {
             .child(input_el)
             .child(clear_btn);
 
+        let pill = if ios26 && use_glass && placement == SearchBarPlacement::Inline {
+            // 内联形态：未聚焦柔和中性实底，聚焦后交叉淡入液态玻璃背景，输入框保持挂载不丢焦点。
+            view()
+                .relative()
+                .flex_1()
+                .min_w(px(0.))
+                .h(pill_height)
+                .rounded_full()
+                .when(disabled, |v| v.opacity(0.5_f32))
+                .child(
+                    view()
+                        .absolute()
+                        .inset_0()
+                        .rounded_full()
+                        .bg(ios26_unfocused_fill)
+                        .border_1()
+                        .border_color(|| theme().border.opacity(0.25))
+                        .pointer_events(PointerEvents::None)
+                        .bind_opacity(&focus_anim.interpolate(&[0.0, 1.0], &[1.0, 0.0])),
+                )
+                .child(
+                    ui::glass_effect(GlassEffect::Regular, true)
+                        .absolute()
+                        .inset_0()
+                        .rounded_full()
+                        .pointer_events(PointerEvents::None)
+                        .bind_opacity(&focus_anim),
+                )
+                .child(pill_inner)
+        } else if ios26 && use_glass {
+            ui::glass_effect(GlassEffect::Regular, true)
+                .flex_1()
+                .min_w(px(0.))
+                .h(pill_height)
+                .rounded_full()
+                .when(disabled, |v| v.opacity(0.5_f32))
+                .child(pill_inner)
+        } else if ios26 {
+            view()
+                .flex_1()
+                .min_w(px(0.))
+                .h(pill_height)
+                .rounded_full()
+                .bg(ios26_unfocused_fill)
+                .border_1()
+                .border_color(|| theme().border.opacity(0.35))
+                .when(disabled, |v| v.opacity(0.5_f32))
+                .child(pill_inner)
+        } else {
+            view()
+                .flex_1()
+                .min_w(px(0.))
+                .h(pill_height)
+                .rounded_full()
+                .bg(|| theme().card)
+                .border_1()
+                .border_color(|| theme().border.opacity(0.75))
+                .when(disabled, |v| v.opacity(0.5_f32))
+                .child(pill_inner)
+        };
+
         let cancel_btn = when(show_cancel, move || {
             let on_cancel = on_cancel.clone();
-            pill_surface(placement, use_glass, ios26, true, focused)
+            cancel_pill_surface(use_glass, ios26)
                 .ml_2()
                 .size(pill_height)
                 .bind_opacity(&cancel_anim)

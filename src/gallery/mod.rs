@@ -167,9 +167,12 @@ pub(super) fn detail_scroll(
         .into_element()
 }
 
-/// 供自管悬浮顶栏的示例页（如 `TabBar` 滚动自动隐藏顶栏演示）调用页面返回动作。
-#[derive(Clone)]
-pub(super) struct GalleryPageBack(pub(super) std::rc::Rc<dyn Fn()>);
+/// 供示例页（如 `TabBar` 滚动自动隐藏顶栏演示）动态控制所在 `NavPage` 导航栏与状态栏显隐的上下文信号。
+#[derive(Clone, Copy)]
+pub(super) struct GalleryHeaderState {
+    pub(super) hidden: Signal<bool>,
+    pub(super) status_bar_hidden: Signal<bool>,
+}
 
 /// 这些页面本身内部全屏管理滚动或分栏，外层不额外包 `scroll()`，也不开启透明导航栏重叠。
 pub(super) fn is_fill_page(key: &str) -> bool {
@@ -404,15 +407,42 @@ fn example_pages(
                 // 普通导航栈的详情页独立记录滚动状态，返回时沿用目录原来的颜色。
                 provide_context(ui::SheetHeaderScroll(signal(header == Header::Fixed)));
             }
-            let overlay_header = key == "tab-bar";
-            if overlay_header {
-                provide_context(GalleryPageBack(std::rc::Rc::new(close)));
+            let header_hidden = signal(false);
+            let status_bar_hidden = signal(false);
+            let is_tab_bar = key == "tab-bar";
+            if is_tab_bar {
+                provide_context(GalleryHeaderState {
+                    hidden: header_hidden,
+                    status_bar_hidden,
+                });
             }
-            let screen = header
-                .page()
+            let base = if is_tab_bar {
+                // TabBar 滚动隐藏顶栏示例：
+                // - iOS 26+ 保留系统原生液态玻璃返回按钮，iOS 26 以下与 Android 使用半透明圆底悬浮返回按钮；
+                // - 中间使用自定义标题胶囊（iOS 26+ 为可交互液态玻璃）；
+                // - 顶栏与状态栏同步通过 header_auto_hide / status_bar 隐显，不触发布局与 inset 跳动。
+                nsh_base::nav_page()
+                    .header_transparent(true)
+                    .header_background_on_scroll(false)
+                    .header_shadow_visible(false)
+                    .header_title_align(nsh_core::HeaderTitleAlign::Center)
+                    .header_style_with(move |s| s.tint_color(|| theme().primary))
+                    .header_title(ui::nav_header_title_pill(title))
+                    .floating_back_on_legacy(close)
+                    .tint_header()
+                    .header_auto_hide(header_hidden)
+                    .status_bar(move || {
+                        nsh_core::StatusBarSetting::default()
+                            .hidden(status_bar_hidden.get())
+                            .animated(true)
+                    })
+            } else {
+                header.page()
+            };
+            let screen = base
                 .key(key.clone())
                 .title(title)
-                .header_visible(!overlay_header)
+                .header_visible(move || !uses_shared_header() || !header_hidden.get())
                 .on_dismiss(close)
                 .child(ui::sheet_page_back().on_back(close))
                 .header(gallery_nav_header(title, Some(close), None));
