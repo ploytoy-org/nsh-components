@@ -646,6 +646,21 @@ pub struct NativeListOptions {
     collapse_platforms: Option<Reactive<LargeTitleCollapsePlatforms>>,
     leading_title: Option<String>,
     tint_header: bool,
+    exit_edit: Option<std::rc::Rc<dyn Fn()>>,
+}
+
+#[derive(Clone, Copy)]
+struct EditBackHandler(Stored<std::rc::Rc<dyn Fn()>>);
+
+#[component]
+fn EditBackGuard() -> impl IntoElement {
+    if let Some(handler) = use_context::<EditBackHandler>() {
+        nsh_core::element::on_back_press(move || {
+            (handler.0.get())();
+            true
+        });
+    }
+    view().hidden()
 }
 
 #[derive(Clone, Debug, PartialEq, Props)]
@@ -789,6 +804,13 @@ impl NativeListOptions {
         self.refresh = Some(Box::new(move || Box::pin(refresh())));
         self
     }
+
+    /// Android 系统返回键在编辑模式（`ListModel.editing == true`）下触发退出编辑回调。
+    /// 仅在进入编辑态期间注册系统返回监听，退出编辑态后自动注销，不影响 Android 14+ 预测性返回手势。
+    pub fn on_exit_edit(mut self, handler: impl Fn() + 'static) -> Self {
+        self.exit_edit = Some(std::rc::Rc::new(handler));
+        self
+    }
 }
 
 /// iOS 默认使用 UIKit `UICollectionView List`。`basic` 为 `true` 或非 iOS 平台使用基于 NSH Item 的 Basic 分组布局。
@@ -823,10 +845,16 @@ pub fn native_list_with_options(
         collapse_platforms,
         leading_title,
         tint_header,
+        exit_edit,
     } = options;
     #[cfg(not(target_os = "ios"))]
     let _ = (tint_header, leading_title);
     let current_os = nsh_core::element::os();
+    let edit_back = if current_os == nsh_core::platform::Os::Android {
+        exit_edit.map(|handler| EditBackHandler(stored(handler)))
+    } else {
+        None
+    };
     let collapse_enabled = computed(move || {
         collapse_platforms
             .as_ref()
@@ -946,7 +974,16 @@ pub fn native_list_with_options(
         if let Some(delays) = &delays {
             list = list.delays_content_touches(delays.clone());
         }
-        list.child(basic::body(
+        list.when_some(edit_back, |v, handler| {
+            v.child(when(
+                move || model.with(|m| m.editing),
+                move || {
+                    provide_context(handler);
+                    edit_back_guard()
+                },
+            ))
+        })
+        .child(basic::body(
             model,
             basic::BasicBodyOptions {
                 native_controls: native_controls.clone(),

@@ -169,11 +169,24 @@ pub(super) fn detail_scroll(
 
 /// 这些页面本身内部全屏管理滚动或分栏，外层不额外包 `scroll()`，也不开启透明导航栏重叠。
 pub(super) fn is_fill_page(key: &str) -> bool {
-    matches!(key, "native-list" | "resizable-panel-group" | "tab-bar")
+    matches!(
+        key,
+        "floating-action-button"
+            | "native-list"
+            | "resizable-panel-group"
+            | "selection-toolbar"
+            | "tab-bar"
+    )
 }
 
 /// 返回单个组件示例页面，可直接嵌入宿主视图或二级导航中。
 pub fn page(key: &str) -> AnyElement {
+    if key == "floating-action-button" {
+        return pages::floating_action_button::render().into_element();
+    }
+    if key == "selection-toolbar" {
+        return pages::selection_toolbar::render().into_element();
+    }
     if key == "native-list" {
         return pages::native_list::render().into_element();
     }

@@ -1,7 +1,7 @@
-//! 组件目录单一数据源：完整覆盖 `nsh-ui` 全部 56 组件 + 本库 11 项专属组件（共 67 项）。
+//! 组件目录单一数据源：完整覆盖 `nsh-ui` 全部 56 组件 + 本库专属组件（共 69 项）。
 //!
 //! 列表分为两组，每组内部严格按组件名称字母升序排列：
-//! 1. **原生扩展与自定义组件（17 项）**：当前仓库新增或提供平台原生/定制扩展能力的组件。
+//! 1. **原生扩展与自定义组件（19 项）**：当前仓库新增或提供平台原生/定制扩展能力的组件。
 //! 2. **NSH 官方组件（50 项）**：使用 `nsh-ui` 的官方组件。
 
 use super::*;
@@ -25,6 +25,11 @@ pub(super) const GROUPS: &[Group] = &[
                 "contextualmenu.and.cursorarrow",
             ),
             ("dropdown", "Dropdown", "filemenu.and.selection"),
+            (
+                "floating-action-button",
+                "FloatingActionButton",
+                "plus.circle.fill",
+            ),
             ("glass-effect", "GlassEffect", "sparkles"),
             ("link", "Link", "link"),
             ("native-dialog", "NativeDialog", "exclamationmark.bubble"),
@@ -36,6 +41,7 @@ pub(super) const GROUPS: &[Group] = &[
             ),
             ("search-field", "SearchField", "magnifyingglass"),
             ("select", "Select", "chevron.up.chevron.down"),
+            ("selection-toolbar", "SelectionToolbar", "checklist"),
             ("slider", "Slider", "slider.horizontal.3"),
             ("switch", "Switch", "switch.2"),
             ("tab-bar", "TabBar", "dock.rectangle"),
@@ -116,11 +122,12 @@ pub(super) const GROUPS: &[Group] = &[
 
 /// 扁平化目录清单（供测试与外部宿主枚举稳定 key，与 `GROUPS` 顺序保持一致）。
 pub const CATALOG: &[(&str, &str)] = &[
-    // 原生扩展与自定义组件 (17)
+    // 原生扩展与自定义组件 (19)
     ("button", "Button"),
     ("color-picker", "ColorPicker"),
     ("context-menu", "ContextMenu"),
     ("dropdown", "Dropdown"),
+    ("floating-action-button", "FloatingActionButton"),
     ("glass-effect", "GlassEffect"),
     ("link", "Link"),
     ("native-dialog", "NativeDialog"),
@@ -128,6 +135,7 @@ pub const CATALOG: &[(&str, &str)] = &[
     ("native-sheet", "NativeSheet"),
     ("search-field", "SearchField"),
     ("select", "Select"),
+    ("selection-toolbar", "SelectionToolbar"),
     ("slider", "Slider"),
     ("switch", "Switch"),
     ("tab-bar", "TabBar"),
@@ -198,6 +206,7 @@ pub(super) fn render(key: &str) -> AnyElement {
         "color-picker" => pages::color_picker::render().into_element(),
         "context-menu" => pages::context_menu::render().into_element(),
         "dropdown" => pages::dropdown::render().into_element(),
+        "floating-action-button" => pages::floating_action_button::render().into_element(),
         "glass-effect" => pages::glass_effect::render().into_element(),
         "link" => pages::link::render().into_element(),
         "native-dialog" => pages::native_dialog::render().into_element(),
@@ -205,6 +214,7 @@ pub(super) fn render(key: &str) -> AnyElement {
         "native-sheet" => pages::native_sheet::render().into_element(),
         "search-field" => pages::search_field::render().into_element(),
         "select" => pages::select::render().into_element(),
+        "selection-toolbar" => pages::selection_toolbar::render().into_element(),
         "slider" => pages::slider::render().into_element(),
         "switch" => pages::switch::render().into_element(),
         "tab-bar" => pages::tab_bar::render().into_element(),
@@ -281,7 +291,7 @@ mod tests {
         assert_eq!(GROUPS.len(), 2);
         assert_eq!(GROUPS[0].id, "extended");
         assert_eq!(GROUPS[1].id, "official");
-        assert_eq!(GROUPS[0].items.len(), 17);
+        assert_eq!(GROUPS[0].items.len(), 19);
         assert_eq!(GROUPS[1].items.len(), 50);
 
         for key in ["context-menu", "tab-bar", "tabs", "title-bar"] {

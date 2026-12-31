@@ -1453,6 +1453,68 @@ mod gallery_test {
             "结构重建后「替换」行的轻点高亮动画不应丢失，实际耗时 {elapsed:?}"
         );
     }
+
+    #[test]
+    fn android_back_exits_native_list_editing_before_popping_page() {
+        use nsh_core::platform::{Idiom, Os};
+        let mut cfg = EngineConfig::new(nsh_testing::windowed_root::<ListsPage>());
+        cfg.environment.os = Os::Android;
+        cfg.environment.idiom = Idiom::Phone;
+        cfg.viewport = nsh_core::Size::new(px(390.), px(844.));
+        let mut app = Headless::start(cfg).unwrap();
+        app.first_render().unwrap();
+
+        // 推入「卡片网格」子页并进入编辑态。
+        app.press("text:卡片网格").unwrap();
+        app.wait_for("text:共 6 张卡片").unwrap();
+        app.press("text:编辑").unwrap();
+        app.wait_for("text:已选 0 项").unwrap();
+
+        // 第一次 Android 返回键应先退出编辑态，不弹出子页。
+        app.back().unwrap();
+        app.wait_for("text:返回键退出编辑").unwrap();
+        app.wait_for("text:共 6 张卡片").unwrap();
+
+        // 退出编辑态后再按 Android 返回键，正常退回上一页。
+        app.back().unwrap();
+        app.wait_for("text:专题演示").unwrap();
+    }
+
+    #[test]
+    fn floating_action_button_and_selection_toolbar_pages_work() {
+        use nsh_core::platform::{Idiom, Os};
+        #[component]
+        fn FabPage() -> impl IntoElement {
+            gallery::page("floating-action-button")
+        }
+        #[component]
+        fn SelectionToolbarPage() -> impl IntoElement {
+            gallery::page("selection-toolbar")
+        }
+
+        let mut fab_cfg = EngineConfig::new(nsh_testing::windowed_root::<FabPage>());
+        fab_cfg.environment.os = Os::Android;
+        fab_cfg.environment.idiom = Idiom::Phone;
+        fab_cfg.viewport = nsh_core::Size::new(px(390.), px(844.));
+        let mut fab = Headless::start(fab_cfg).unwrap();
+        fab.first_render().unwrap();
+        fab.wait_for("text:已触发新建次数：0").unwrap();
+        fab.press("label:快速添加").unwrap();
+        fab.wait_for("text:已触发新建次数：1").unwrap();
+
+        let mut bar_cfg = EngineConfig::new(nsh_testing::windowed_root::<SelectionToolbarPage>());
+        bar_cfg.environment.os = Os::Android;
+        bar_cfg.environment.idiom = Idiom::Phone;
+        bar_cfg.viewport = nsh_core::Size::new(px(390.), px(844.));
+        let mut bar = Headless::start(bar_cfg).unwrap();
+        bar.first_render().unwrap();
+        bar.wait_for("text:已选 2 项").unwrap();
+        bar.wait_for("text:更多").unwrap();
+        bar.wait_for("text:删除").unwrap();
+        // Android 返回键在编辑态下退出多选并隐藏底部操作栏。
+        bar.back().unwrap();
+        bar.wait_for("text:已退出多选模式").unwrap();
+    }
 }
 
 #[test]

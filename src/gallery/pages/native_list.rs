@@ -554,6 +554,13 @@ pub(in crate::gallery) fn screens(root: nsh_core::element::NavPage) -> Vec<AnyEl
                 .demo_feedback(feedback)
                 .separator_inset_right(move || px(if flush_right.get() { 0. } else { 16. }))
                 .delays_content_touches(delays)
+                .on_exit_edit(move || {
+                    model.update(|m| {
+                        m.editing = false;
+                        m.selected.clear();
+                    });
+                    last.set("返回键退出编辑".into());
+                })
                 .on_refresh(move || async move {
                     last.set("正在刷新…".into());
                     timer(std::time::Duration::from_millis(1200)).await;
@@ -828,6 +835,7 @@ fn cards_demo_page(
         .title("卡片网格")
         .header_back_visible(move || !editing.get())
         .pop_on_swipe(move || !editing.get())
+        .pop_on_back(move || !editing.get())
         .on_dismiss(close)
         .child(ui::sheet_page_back().on_back(close))
         .header_right_items(move || {
@@ -913,7 +921,14 @@ fn cards_demo_page(
                     ui::NativeListOptions::default()
                         .navigation_page()
                         .tint_header()
-                        .card_layout(cards_layout),
+                        .card_layout(cards_layout)
+                        .on_exit_edit(move || {
+                            cards_model.update(|m| {
+                                m.editing = false;
+                                m.selected.clear();
+                            });
+                            cards_last.set("返回键退出编辑".into());
+                        }),
                     handle,
                 ))
                 .child(

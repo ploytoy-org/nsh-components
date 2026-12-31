@@ -429,6 +429,10 @@ pub(super) fn overview_page() -> impl IntoElement {
         for &(key, title, _) in group.items {
             let body: AnyElement = if key == "glass-effect" {
                 pages::glass_effect::render_inline().into_element()
+            } else if key == "floating-action-button" {
+                pages::floating_action_button::render_inline().into_element()
+            } else if key == "selection-toolbar" {
+                pages::selection_toolbar::render_inline().into_element()
             } else if is_fill_page(key) {
                 view()
                     .h(px(440.))

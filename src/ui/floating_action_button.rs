@@ -1,0 +1,182 @@
+//! 移动端悬浮主操作按钮（FAB）：
+//! - iOS 26+：自动使用系统原生 `ProminentGlass` 液态玻璃圆形按钮，避让悬浮胶囊 `UITabBar`；
+//! - iOS 15~18：自动回退为系统原生 `Filled` 主题色圆形按钮并叠加底部安全区；
+//! - Android / 桌面端 / Web：渲染主题主色圆形按钮并内置白色矢量图标（避免 `system_button` 在 Android 忽略 SF Symbol 导致无图标）。
+
+use crate::{
+    theme::theme,
+    ui::{self, SystemButtonStyle},
+};
+use nsh_core::{element::ImageSrc, prelude::*};
+use std::rc::Rc;
+
+/// 跨平台 FAB 图标来源（供 Android / 桌面端 / Web 渲染；iOS 原生优先使用 `.symbol(...)`）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FabIcon {
+    /// 使用 `nsh-ui` 内置 Lucide 图标名。
+    Icon(nsh_ui::IconName),
+    /// 使用自定义单色 SVG 源码（`currentColor` 跟随 `primary_foreground` 着色）。
+    Svg(&'static str),
+}
+
+impl From<nsh_ui::IconName> for FabIcon {
+    fn from(icon: nsh_ui::IconName) -> Self {
+        Self::Icon(icon)
+    }
+}
+
+/// 跨平台悬浮主操作按钮构建器。
+pub struct FloatingActionButton {
+    icon: FabIcon,
+    symbol: Option<&'static str>,
+    accessibility_label: SharedString,
+    size: Points,
+    icon_size: Points,
+    right: Points,
+    above_tab_bar: bool,
+    disabled: bool,
+    positioned: bool,
+    on_press: Rc<dyn Fn()>,
+}
+
+/// 创建悬浮主操作按钮，默认绝对定位于父容器右下角并避让底部 `TabBar`。
+pub fn floating_action_button(
+    icon: impl Into<FabIcon>,
+    accessibility_label: impl Into<SharedString>,
+    on_press: impl Fn() + 'static,
+) -> FloatingActionButton {
+    FloatingActionButton {
+        icon: icon.into(),
+        symbol: None,
+        accessibility_label: accessibility_label.into(),
+        size: px(52.),
+        icon_size: px(22.),
+        right: px(20.),
+        above_tab_bar: true,
+        disabled: false,
+        positioned: true,
+        on_press: Rc::new(on_press),
+    }
+}
+
+impl FloatingActionButton {
+    /// 设置 iOS / macOS 原生按钮使用的 SF Symbol 名称（例如 `"square.and.pencil"`、`"plus"`）。
+    pub fn symbol(mut self, symbol: &'static str) -> Self {
+        self.symbol = Some(symbol);
+        self
+    }
+
+    /// 设置按钮直径（默认 `52pt`）。
+    pub fn size(mut self, size: Points) -> Self {
+        self.size = size;
+        self
+    }
+
+    /// 设置非 iOS 平台矢量图标尺寸（默认 `22pt`）。
+    pub fn icon_size(mut self, size: Points) -> Self {
+        self.icon_size = size;
+        self
+    }
+
+    /// 设置距右侧边缘的距离（默认 `20pt`）。
+    pub fn right(mut self, right: Points) -> Self {
+        self.right = right;
+        self
+    }
+
+    /// 指示页面底部是否存在常驻 `TabBar`（默认 `true`）。
+    /// - `true`：iOS 26+ 距底 `108pt`；iOS 15~18 距底 `65pt + safe_area`；Android / 桌面端位于内容区底部上方 `18pt`；
+    /// - `false`：各端统一距底 `18pt + safe_area`。
+    pub fn above_tab_bar(mut self, above_tab_bar: bool) -> Self {
+        self.above_tab_bar = above_tab_bar;
+        self
+    }
+
+    /// 设置是否禁用点击。
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// 设为 `false` 时仅渲染按钮本体，不附带右下角绝对定位（适合嵌入自定义容器或组件预览）。
+    pub fn positioned(mut self, positioned: bool) -> Self {
+        self.positioned = positioned;
+        self
+    }
+}
+
+impl IntoElement for FloatingActionButton {
+    fn into_element(self) -> AnyElement {
+        let on_press = self.on_press;
+        let diameter = self.size.0.max(36.);
+        let legacy_ios = cfg!(target_os = "ios") && !ui::ios_glass_available();
+
+        let button: AnyElement = if cfg!(target_os = "ios") {
+            let style = if legacy_ios {
+                SystemButtonStyle::Filled
+            } else {
+                SystemButtonStyle::ProminentGlass
+            };
+            let press = on_press.clone();
+            ui::system_button_with_size(
+                "",
+                style,
+                self.disabled,
+                (diameter, diameter),
+                self.symbol,
+                move || press(),
+            )
+            .into_element()
+        } else {
+            let icon_el: AnyElement = match self.icon {
+                FabIcon::Icon(name) => nsh_ui::icon()
+                    .name(name)
+                    .w(self.icon_size)
+                    .h(self.icon_size)
+                    .text_color(|| theme().primary_foreground)
+                    .into_element(),
+                FabIcon::Svg(markup) => svg(ImageSrc::svg_markup(markup))
+                    .w(self.icon_size)
+                    .h(self.icon_size)
+                    .text_color(|| theme().primary_foreground)
+                    .into_element(),
+            };
+            let press = on_press.clone();
+            nsh_ui::button()
+                .variant(nsh_ui::ButtonVariant::Default)
+                .icon_only(true)
+                .w(px(diameter))
+                .h(px(diameter))
+                .rounded_full()
+                .shadow_md()
+                .disabled(self.disabled)
+                .accessibility_label(self.accessibility_label)
+                .on_press(move |_: &_| press())
+                .child(icon_el)
+                .into_element()
+        };
+
+        if !self.positioned {
+            return button;
+        }
+
+        let (bottom, add_safe_area) = if !self.above_tab_bar {
+            (18., true)
+        } else if legacy_ios {
+            // 传统 UITabBar 高 49pt，按钮下方留 16pt，另加底部安全区。
+            (49. + 16., true)
+        } else if cfg!(target_os = "ios") {
+            (108., false)
+        } else {
+            (18., false)
+        };
+
+        view()
+            .absolute()
+            .right(self.right)
+            .bottom(px(bottom))
+            .when(add_safe_area, |v| v.mb_safe_area())
+            .child(button)
+            .into_element()
+    }
+}

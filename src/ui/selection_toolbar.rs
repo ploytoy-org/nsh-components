@@ -1,0 +1,215 @@
+//! 移动端多选底部操作栏（`SelectionToolbar`）：
+//! - iOS 26+：左右悬浮圆形液态玻璃按钮，中间区域 `PointerEvents::BoxNone` 保持列表可滚动、可点按；
+//! - Android / 旧版 iOS / 桌面端 / Web：紧凑标准高度贴底操作栏，搭配 Ghost 风格按钮（破坏性操作使用红色），
+//!   自动避让底部安全区，不撑高页面布局。
+
+use crate::{
+    theme::theme,
+    ui::{self, SystemButtonStyle},
+};
+use nsh_core::prelude::*;
+use std::rc::Rc;
+
+/// 多选操作栏按钮的语义外观。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SelectionToolbarTone {
+    /// 常规主色操作（例如「更多」「移动」）。
+    #[default]
+    Default,
+    /// 破坏性操作（例如「删除」）：iOS 26+ 使用 `DestructiveGlass`，其他平台使用红色 Ghost 按钮。
+    Destructive,
+}
+
+/// 多选底部操作栏容器构建器。
+pub struct SelectionToolbar {
+    leading: AnyElement,
+    center: Option<AnyElement>,
+    trailing: AnyElement,
+}
+
+/// 创建跨平台多选底部操作栏（传入左右两个动作槽位）。
+pub fn selection_toolbar(
+    leading: impl IntoElement,
+    trailing: impl IntoElement,
+) -> SelectionToolbar {
+    SelectionToolbar {
+        leading: leading.into_element(),
+        center: None,
+        trailing: trailing.into_element(),
+    }
+}
+
+impl SelectionToolbar {
+    /// 可选中间内容槽位（在非液态玻璃贴底栏中居中展示，例如「已选 2 项」）。
+    pub fn center(mut self, center: impl IntoElement) -> Self {
+        self.center = Some(center.into_element());
+        self
+    }
+}
+
+impl IntoElement for SelectionToolbar {
+    fn into_element(self) -> AnyElement {
+        if ui::ios_glass_available() {
+            // iOS 26+ 左右圆钮独立悬浮，中间区域穿透触摸以保留列表滚动与点选。
+            view()
+                .absolute()
+                .left(px(0.))
+                .right(px(0.))
+                .bottom(px(12.))
+                .mb_safe_area()
+                .h(px(48.))
+                .pointer_events(PointerEvents::BoxNone)
+                .child(
+                    view()
+                        .absolute()
+                        .bottom(px(0.))
+                        .left(px(20.))
+                        .child(self.leading),
+                )
+                .child(
+                    view()
+                        .absolute()
+                        .bottom(px(0.))
+                        .right(px(20.))
+                        .child(self.trailing),
+                )
+                .into_element()
+        } else {
+            let mut bar = view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .min_h(px(48.))
+                .px_4()
+                .py_1()
+                .pb_safe_area()
+                .bg(|| theme().card)
+                .border_t_1()
+                .border_color(|| theme().border)
+                .child(self.leading);
+            if let Some(center) = self.center {
+                bar = bar.child(center);
+            }
+            bar.child(self.trailing).into_element()
+        }
+    }
+}
+
+/// 与 [`selection_toolbar`] 配套的跨平台动作按钮：
+/// - iOS 26+：渲染 `48×48` 圆形液态玻璃符号按钮（`Glass` / `DestructiveGlass`）；
+/// - Android / 旧版 iOS / 桌面端 / Web：渲染紧凑 Ghost 文字按钮（支持图标前缀与破坏性红色），
+///   避免 Android 渲染为大号实心蓝圆球。
+pub struct SelectionToolbarButton {
+    label: SharedString,
+    icon: Option<nsh_ui::IconName>,
+    symbol: Option<&'static str>,
+    tone: SelectionToolbarTone,
+    disabled: bool,
+    on_press: Rc<dyn Fn()>,
+}
+
+/// 创建配套多选底栏按钮。
+pub fn selection_toolbar_button(
+    label: impl Into<SharedString>,
+    on_press: impl Fn() + 'static,
+) -> SelectionToolbarButton {
+    SelectionToolbarButton {
+        label: label.into(),
+        icon: None,
+        symbol: None,
+        tone: SelectionToolbarTone::Default,
+        disabled: false,
+        on_press: Rc::new(on_press),
+    }
+}
+
+impl SelectionToolbarButton {
+    /// 设置非 iOS 26 平台可选矢量图标。
+    pub fn icon(mut self, icon: nsh_ui::IconName) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// 设置 iOS 26+ 原生按钮使用的 SF Symbol（例如 `"ellipsis"`、`"trash"`）。
+    pub fn symbol(mut self, symbol: &'static str) -> Self {
+        self.symbol = Some(symbol);
+        self
+    }
+
+    /// 设置按钮语义（常规主色 / 破坏性红色）。
+    pub fn tone(mut self, tone: SelectionToolbarTone) -> Self {
+        self.tone = tone;
+        self
+    }
+
+    /// 设置是否禁用。
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+}
+
+impl IntoElement for SelectionToolbarButton {
+    fn into_element(self) -> AnyElement {
+        let on_press = self.on_press;
+        let destructive = self.tone == SelectionToolbarTone::Destructive;
+
+        if ui::ios_glass_available() {
+            let style = if destructive {
+                SystemButtonStyle::DestructiveGlass
+            } else {
+                SystemButtonStyle::Glass
+            };
+            let press = on_press.clone();
+            return ui::system_button_with_size(
+                "",
+                style,
+                self.disabled,
+                (48., 48.),
+                self.symbol,
+                move || press(),
+            )
+            .into_element();
+        }
+
+        let fg = move || {
+            if destructive {
+                theme().destructive
+            } else {
+                theme().primary
+            }
+        };
+        let label = self.label;
+        let icon = self.icon;
+        let press = on_press.clone();
+
+        nsh_ui::button()
+            .variant(nsh_ui::ButtonVariant::Ghost)
+            .size(nsh_ui::Size::Md)
+            .disabled(self.disabled)
+            .accessibility_label(label.clone())
+            .on_press(move |_: &_| press())
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(6.))
+                    .when_some(icon, |v, name| {
+                        v.child(
+                            nsh_ui::icon()
+                                .name(name)
+                                .w(px(18.))
+                                .h(px(18.))
+                                .text_color(fg),
+                        )
+                    })
+                    .child(
+                        text(label)
+                            .text_size(px(16.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(fg),
+                    ),
+            )
+            .into_element()
+    }
+}
