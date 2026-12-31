@@ -125,6 +125,30 @@ fn has_children(row: &JsonValue) -> bool {
     row["children"].as_array().is_some_and(|v| !v.is_empty())
 }
 
+// 静态圆角方框复选图标（仅用透明度通道着色），避免系统 CheckBox/RadioButton
+// 在按压时自带的右侧圆形高亮干扰整行水波纹，也保证与普通菜单行完全等高。
+const CHECKBOX_CHECKED_SVG: &str = concat!(
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>",
+    "<path fill='#000' fill-rule='evenodd' d='",
+    "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z",
+    "M17.2 8.2a1 1 0 0 0-1.4 0L10.5 13.5l-2.3-2.3a1 1 0 1 0-1.4 1.4l3 3",
+    "a1 1 0 0 0 1.4 0l6-6a1 1 0 0 0 0-1.4z'/></svg>"
+);
+
+const CHECKBOX_UNCHECKED_SVG: &str = concat!(
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>",
+    "<rect x='3.75' y='3.75' width='16.5' height='16.5' rx='3' ",
+    "fill='none' stroke='#000' stroke-width='2'/></svg>"
+);
+
+fn is_row_selected(state: &JsonValue, row: &JsonValue) -> bool {
+    if row["radio"] == true {
+        row["checked"] == true
+    } else {
+        state["actionsOnly"] != true && row["id"] == state["value"]
+    }
+}
+
 fn style_option(
     env: &mut JNIEnv<'_>,
     text: &JObject<'_>,
@@ -169,16 +193,15 @@ fn style_option(
         text,
         "setPadding",
         "(IIII)V",
-        &[Int(dp(16.)), Int(dp(8.)), Int(dp(16.)), Int(dp(8.))],
+        &[Int(dp(16.)), Int(dp(10.)), Int(dp(16.)), Int(dp(10.))],
     )?;
-    env.call_method(
-        text,
-        "setMinHeight",
-        "(I)V",
-        &[Int(dp(if header { 36. } else { 48. }))],
-    )?;
+    let min_height = dp(if header { 36. } else { 48. });
+    env.call_method(text, "setMinHeight", "(I)V", &[Int(min_height)])?;
+    env.call_method(text, "setMinimumHeight", "(I)V", &[Int(min_height)])?;
     if !header {
-        if row["svg"].is_string() || has_children(row) {
+        let is_checkbox = row["radio"] != true && row["checked"].is_boolean();
+        let has_end = has_children(row) || is_checkbox;
+        if row["svg"].is_string() || has_end {
             let color = env
                 .call_method(text, "getCurrentTextColor", "()I", &[])?
                 .i()?;
@@ -199,6 +222,16 @@ fn style_option(
                     IconName::ChevronRight
                 };
                 menu_icon(env, icon.markup(), dp(18.), color)?
+            } else if let Some(checked) = row["checked"].as_bool() {
+                let (svg, tint) = if checked {
+                    (CHECKBOX_CHECKED_SVG, argb(&state["color"]))
+                } else {
+                    (
+                        CHECKBOX_UNCHECKED_SVG,
+                        0x99000000u32 as i32 | (argb(&state["foreground"]) & 0xffffff),
+                    )
+                };
+                menu_icon(env, svg, dp(20.), tint)?
             } else {
                 JObject::null()
             };
@@ -206,52 +239,10 @@ fn style_option(
         } else {
             dot(env, text, &row["swatch"], scale)?;
         }
-        let selected = state["actionsOnly"] != true && row["id"] == state["value"];
+        // 单选分组与 NativeSelect 统一使用主题色整行高亮；多选勾选行仅在右侧渲染静态方框图标，
+        // 避免系统 RadioButton/CheckBox 按压时只在右侧画圆形光晕。
+        let selected = is_row_selected(state, row);
         env.call_method(text, "setSelected", "(Z)V", &[Bool(selected.into())])?;
-        if let Some(checked) = row["checked"].as_bool() {
-            // 使用系统指示器，CheckedTextView 保留整行点击、右侧标记和无障碍状态。
-            let context = env
-                .call_method(text, "getContext", "()Landroid/content/Context;", &[])?
-                .l()?;
-            let control = env.new_object(
-                if row["radio"] == true {
-                    "android/widget/RadioButton"
-                } else {
-                    "android/widget/CheckBox"
-                },
-                "(Landroid/content/Context;)V",
-                &[Object(&context)],
-            )?;
-            let indicator = env
-                .call_method(
-                    control,
-                    "getButtonDrawable",
-                    "()Landroid/graphics/drawable/Drawable;",
-                    &[],
-                )?
-                .l()?;
-            let tint = env
-                .call_static_method(
-                    "android/content/res/ColorStateList",
-                    "valueOf",
-                    "(I)Landroid/content/res/ColorStateList;",
-                    &[Int(argb(&state["color"]))],
-                )?
-                .l()?;
-            env.call_method(
-                text,
-                "setCheckMarkDrawable",
-                "(Landroid/graphics/drawable/Drawable;)V",
-                &[Object(&indicator)],
-            )?;
-            env.call_method(
-                text,
-                "setCheckMarkTintList",
-                "(Landroid/content/res/ColorStateList;)V",
-                &[Object(&tint)],
-            )?;
-            env.call_method(text, "setChecked", "(Z)V", &[Bool(checked.into())])?;
-        }
         let primary = argb(&state["color"]) & 0xffffff;
         ripple(
             env,
@@ -328,17 +319,13 @@ fn fill(
             if header && !heading {
                 continue;
             }
-            if !header && state["actionsOnly"] != true && row["id"] == state["value"] {
+            if !header && is_row_selected(state, row) {
                 selected_child = Some(child_index);
             }
             child_index += 1;
             env.with_local_frame(24, |env| {
                 let text = env.new_object(
-                    if !header && row["checked"].is_boolean() {
-                        "android/widget/CheckedTextView"
-                    } else {
-                        "android/widget/TextView"
-                    },
+                    "android/widget/TextView",
                     "(Landroid/content/Context;)V",
                     &[Object(&context)],
                 )?;

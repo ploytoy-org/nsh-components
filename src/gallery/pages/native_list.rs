@@ -1159,6 +1159,7 @@ fn large_title_demo_page(
                     .collect(),
             )
             .mode(ui::SelectMode::Dropdown)
+            .native_trigger(true)
             .trigger_arrow(false)
             .trigger(
                 view()

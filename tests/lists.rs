@@ -1383,6 +1383,76 @@ mod gallery_test {
         assert_eq!(android.screen().id("label:iOS").unwrap(), ios_switch);
         assert_eq!(android.screen().id("label:macOS").unwrap(), mac_switch);
     }
+
+    #[component]
+    fn DynamicSectionSwitchPage() -> impl IntoElement {
+        use super::{ListAction, ListModel, ListRow, ListSection};
+        let show_extra = signal(false);
+        let model = signal(ListModel::default());
+        effect(move || {
+            let expanded = show_extra.get();
+            let mut m = ListModel::default().section(
+                ListSection::new("opts", "").row(ListRow::new("toggle", "替换").switch(expanded)),
+            );
+            if expanded {
+                m = m.section(
+                    ListSection::new("extra", "")
+                        .row(ListRow::new("replace_val", "替换为").input("", false)),
+                );
+            }
+            model.set(m);
+        });
+        view().flex_1().child(native_list_with_options(
+            model,
+            true,
+            NativeListOptions::default().navigation_page(),
+            move |id, action| {
+                if id == "toggle"
+                    && let ListAction::Switch(v) = action
+                {
+                    show_extra.set(v);
+                }
+            },
+        ))
+    }
+
+    #[test]
+    fn switch_inserting_section_keeps_tap_highlight_and_android_nav_inset() {
+        use nsh_core::platform::{Idiom, Os};
+        use std::time::{Duration, SystemTime};
+        let mut cfg = EngineConfig::new(nsh_testing::windowed_root::<DynamicSectionSwitchPage>());
+        cfg.environment.os = Os::Android;
+        cfg.environment.idiom = Idiom::Phone;
+        cfg.viewport = nsh_core::Size::new(px(390.), px(844.));
+        cfg.clock = nsh_core::time::Clock::manual(SystemTime::UNIX_EPOCH);
+        let mut app = Headless::start(cfg).unwrap();
+        app.first_render().unwrap();
+        app.wait_for("text:替换").unwrap();
+
+        // Android 透明导航页在尚未收到窗口 inset 时，应至少预留 64dp（而非旧版 56dp）。
+        let row_y = app
+            .screen()
+            .layout("text:替换")
+            .unwrap()
+            .unwrap()
+            .bounds
+            .origin
+            .y;
+        assert!(
+            row_y >= px(64.),
+            "Android navigation_page 首帧顶部避让应不低于 64dp，实际 row_y={row_y:?}"
+        );
+
+        // 点击「替换」触发下方新增分组（导致 structure 变更重建行），行上的 225ms 轻点高亮动画仍应完整播放。
+        let before = app.clock().now();
+        app.press("text:替换").unwrap();
+        let elapsed = app.clock().now().saturating_duration_since(before);
+        app.wait_for("text:替换为").unwrap();
+        assert!(
+            (Duration::from_millis(220)..Duration::from_millis(270)).contains(&elapsed),
+            "结构重建后「替换」行的轻点高亮动画不应丢失，实际耗时 {elapsed:?}"
+        );
+    }
 }
 
 #[test]

@@ -1,5 +1,47 @@
 //! Basic 版使用 NSH Item 排版，行事件和平台配件共用受控模型。
 use super::*;
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
+
+type PulseMap = Rc<RefCell<HashMap<String, AnimatedValue>>>;
+
+/// 按行 ID 跨结构重建复用轻点高亮动画，避免切换开关增删分组时中断当前行按压高亮。
+#[derive(Clone, Copy)]
+struct TapPulses(Stored<(nsh_core::element::Owner, PulseMap)>);
+
+impl TapPulses {
+    fn new() -> Self {
+        Self(stored((
+            nsh_core::element::Owner::current(),
+            Rc::new(RefCell::new(HashMap::new())),
+        )))
+    }
+
+    fn pulse_for(self, id: &str) -> AnimatedValue {
+        let (owner, map) = self.0.get();
+        let mut map = map.borrow_mut();
+        *map.entry(id.to_owned())
+            .or_insert_with(|| owner.run(|| animated_value(0.)))
+    }
+
+    fn retain_from(self, m: &ListModel) {
+        let (_, map) = self.0.get();
+        let mut map = map.borrow_mut();
+        if map.is_empty() {
+            return;
+        }
+        let live: BTreeSet<&str> = m
+            .sections
+            .iter()
+            .flat_map(|s| &s.rows)
+            .map(|r| r.id.as_str())
+            .collect();
+        map.retain(|id, _| live.contains(id.as_str()));
+    }
+}
+
+fn row_pulse(id: &str) -> AnimatedValue {
+    use_context::<TapPulses>().map_or_else(|| animated_value(0.), |pulses| pulses.pulse_for(id))
+}
 
 pub(super) struct BasicBodyOptions {
     pub(super) native_controls: Option<Reactive<bool>>,
@@ -25,6 +67,7 @@ pub(super) fn body(
     } = options;
     let grid_width = signal(390.0_f32);
     let uniform_card_height = signal(64.0_f32);
+    let tap_pulses = TapPulses::new();
     // 导航、编辑选中、对勾、输入、开关和取色只更新绑定，保留滚动位置、焦点和控件实例。
     let structure = computed(move || {
         let mut m = model.get();
@@ -51,7 +94,9 @@ pub(super) fn body(
     });
     dynamic(move || {
         provide_context(feedback);
+        provide_context(tap_pulses);
         let m = structure.get();
+        tap_pulses.retain_from(&m);
         let prefer_native_controls = native_controls.as_ref().is_none_or(Reactive::get);
         let has_menus = !m.editing
             && !m.disabled
@@ -815,7 +860,7 @@ fn row(
     let key = r.id.clone();
     // 仅确认整行轻点后补足反馈，拖动、长按菜单和直接操作开关都不走这里。
     let pulse = (!m.editing && matches!(r.kind, ListKind::Action | ListKind::Switch(_)))
-        .then(|| animated_value(0.));
+        .then(|| row_pulse(&r.id));
     #[cfg(target_os = "android")]
     let navigation_pulse =
         (!m.editing && r.kind == ListKind::Navigation).then(|| (animated_value(0.), signal(false)));
@@ -1193,7 +1238,7 @@ fn card_item(
 
     let key = r.id.clone();
     let pulse = (!m.editing && matches!(r.kind, ListKind::Action | ListKind::Switch(_)))
-        .then(|| animated_value(0.));
+        .then(|| row_pulse(&r.id));
     let surface = view()
         .relative()
         .w_full()

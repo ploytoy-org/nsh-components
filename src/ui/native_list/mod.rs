@@ -654,16 +654,31 @@ struct NavigationInsetProps {
     fallback: Prop<bool>,
 }
 
+// 缓存 Android 上一次透明导航栏实测的顶部避让高度，切 Tab 或推入新页首帧直接对齐，避免从 56dp 跳动到实际高度。
+static LAST_ANDROID_NAV_TOP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+fn android_nav_top_fallback() -> Points {
+    let cached = f32::from_bits(LAST_ANDROID_NAV_TOP.load(std::sync::atomic::Ordering::Relaxed));
+    if cached > 0. {
+        px(cached)
+    } else {
+        // Android 透明顶栏含状态栏安全区 + Material 3 TopAppBar 标准高度（64dp）。
+        nsh_core::element::safe_area().top + px(64.)
+    }
+}
+
 // Android 透明导航栏下读取 cx.insets().top 避让状态栏与标题栏；固定导航栏时为 0。
 #[component]
 fn NavigationInset(props: NavigationInsetProps, cx: Scope<NoEvent>) -> impl IntoElement {
     view().flex_shrink_0().h(move || {
         let top = cx.insets().top;
-        // Android 首次回报覆盖范围前，显式标记为导航页时先预留标准工具栏，避免首行短暂落在栏下。
-        if top == px(0.) && props.fallback.get() {
-            px(56.)
-        } else {
+        if top > px(0.) {
+            LAST_ANDROID_NAV_TOP.store(top.0.to_bits(), std::sync::atomic::Ordering::Relaxed);
             top
+        } else if props.fallback.get() {
+            android_nav_top_fallback()
+        } else {
+            px(0.)
         }
     })
 }
@@ -896,7 +911,11 @@ pub fn native_list_with_options(
             .flex_1()
             .when(navigation_page, ui::follow_sheet_header)
             .when(android, |v| {
-                let top = signal(if navigation_page { px(56.) } else { px(0.) });
+                let top = signal(if navigation_page {
+                    android_nav_top_fallback()
+                } else {
+                    px(0.)
+                });
                 v.scrollbar_inset(move || EdgeInsets {
                     top: top.get(),
                     ..Default::default()
