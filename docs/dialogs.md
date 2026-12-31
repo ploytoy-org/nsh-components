@@ -77,7 +77,7 @@ let page = nsh_base::nav_page()
 
 ### 自定义 Stack Sheet 右上角
 
-移动端 Gallery 的调试首页、分区面板和 Stack Sheet 省略了右上角的关闭按钮，桌面端保留关闭入口。导航栏属于每个 `nav_page`，因此可以只在需要操作的页面传入 `.header_right(...)`。下面的按钮文字随主题主色变化，也可换成图标或其他 NSH 视图。
+iOS 原生 `NativeSheet` 内嵌 `nav_stack()` 时，默认在导航页右上角自动提供关闭按钮（`.close_button(true)`），点击触发 `NativeSheetEvent::OpenChange(false)`：iOS 26 及以上显示跟随主题主色的 `xmark` 图标，iOS 26 以下显示跟随主题主色的文字按钮（默认「关闭」，可用 `.close_label(...)` 覆盖或做国际化）。当页面通过 `.header_right(...)` 或 `.header_right_items(...)` 定制了右上角按钮时，默认关闭按钮自动让位；不需要默认关闭按钮时也可传入 `.close_button(false)`。桌面端由页面 `.header(...)` 保留关闭入口。下面的按钮文字随主题主色变化，也可换成图标或其他 NSH 视图。
 
 ```rust
 use nsh_components::{base, core::prelude::*, theme::theme, ui};

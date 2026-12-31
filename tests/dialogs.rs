@@ -167,6 +167,8 @@ fn native_sheet_hosts_the_single_toast_stack_until_closed() {
             .child(
                 ui::native_sheet()
                     .open(open)
+                    .close_button(true)
+                    .close_label(Some(SharedString::from("关闭")))
                     .accessibility_label("通知面板")
                     .on_open_change(move |next: &bool| open.set(*next))
                     .child(

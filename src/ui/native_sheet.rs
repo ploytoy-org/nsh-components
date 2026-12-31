@@ -11,26 +11,63 @@ use std::{cell::RefCell, rc::Rc};
 
 #[cfg(target_os = "ios")]
 pub(crate) fn register_ios(components: &nsh_platform_ios::Components) {
+    use nsh_platform_ios::ComponentContext;
     use objc2::{MainThreadMarker, rc::Retained};
     use objc2_ui_kit::UIView;
+    use std::ffi::c_void;
 
     unsafe extern "C" {
-        fn NSHSheetAnchor() -> *mut UIView;
+        fn NSHSheetAnchor(ctx: *mut c_void, emit: extern "C" fn(*mut c_void)) -> *mut UIView;
+        fn NSHSheetAnchorUpdate(view: &UIView, bytes: *const u8, len: usize);
+        fn NSHSheetAnchorDetach(view: &UIView);
     }
-    struct Anchor(Retained<UIView>);
+
+    // UIKit 仅在主线程触发按钮回调；Drop 时先调用 detach 清除回调再释放 Box。
+    extern "C" fn emit_close(ctx: *mut c_void) {
+        unsafe { &*ctx.cast::<ComponentContext>() }.emit("close", nsh_core::JsonValue::Null);
+    }
+
+    struct Anchor {
+        view: Retained<UIView>,
+        _context: Box<ComponentContext>,
+    }
+
+    impl Drop for Anchor {
+        fn drop(&mut self) {
+            unsafe { NSHSheetAnchorDetach(&self.view) }
+        }
+    }
+
     impl nsh_platform_ios::NativeComponent for Anchor {
         fn view(&self) -> &UIView {
-            &self.0
+            &self.view
         }
-        fn set_prop(&mut self, _: &str, _: Option<&nsh_core::JsonValue>) {}
+        fn set_prop(&mut self, name: &str, value: Option<&nsh_core::JsonValue>) {
+            if name == "config"
+                && let Some(v) = value
+            {
+                let data = v.to_string();
+                unsafe { NSHSheetAnchorUpdate(&self.view, data.as_ptr(), data.len()) }
+            }
+        }
     }
     components.register(
         "nsh-components/sheet-anchor",
-        Rc::new(|_| {
+        Rc::new(|ctx| {
             MainThreadMarker::new().expect("UIKit 主线程");
+            let mut context = Box::new(ctx);
             // 工厂按 NS_RETURNS_RETAINED 返回，由 Anchor 接管所有权。
-            let view = unsafe { Retained::from_raw(NSHSheetAnchor()) }.expect("创建 Sheet 锚点");
-            Box::new(Anchor(view))
+            let view = unsafe {
+                Retained::from_raw(NSHSheetAnchor(
+                    std::ptr::from_mut(&mut *context).cast(),
+                    emit_close,
+                ))
+            }
+            .expect("创建 Sheet 锚点");
+            Box::new(Anchor {
+                view,
+                _context: context,
+            })
         }),
     );
 }
@@ -116,6 +153,12 @@ pub struct NativeSheetProps {
     /// 是否显示顶部抓手（默认 `true`）。
     #[prop(default = true)]
     pub grabber: Prop<bool>,
+    /// 是否在 iOS 导航面板右上角自动提供默认关闭按钮（默认 `true`）。
+    /// 页面已自行设置右上角按钮时自动让位，不覆盖自定义项。
+    #[prop(default = true)]
+    pub close_button: Prop<bool>,
+    /// 默认关闭按钮文案（iOS 26+ 作为无障碍标签，iOS 26 以下作为按钮文字；默认「关闭」）。
+    pub close_label: Prop<Option<SharedString>>,
     /// 非 iOS 回退通用 `Sheet` 时是否允许下滑手势关闭（默认 `true`）。
     #[prop(default = true)]
     pub close_on_swipe: Prop<bool>,
@@ -291,6 +334,10 @@ pub fn NativeSheet(props: NativeSheetProps, cx: Scope<NativeSheetEvent>) -> impl
     let default_detent = props.default_detent;
     let largest_undimmed = props.largest_undimmed_detent;
     let grabber = props.grabber;
+    let close_button = props.close_button;
+    let close_label = props.close_label;
+    #[cfg(not(target_os = "ios"))]
+    let _ = (close_button, close_label);
     let close_on_swipe = props.close_on_swipe;
     let accessibility_label = props.accessibility_label;
     let children = props.children;
@@ -337,7 +384,28 @@ pub fn NativeSheet(props: NativeSheetProps, cx: Scope<NativeSheetEvent>) -> impl
                     modal = modal.child(
                         native("nsh-components/sheet-anchor")
                             .absolute()
-                            .size(px(0.)),
+                            .size(px(0.))
+                            .prop("config", move || {
+                                let label = close_label
+                                    .get()
+                                    .map(|s| s.to_string())
+                                    .filter(|s| !s.is_empty())
+                                    .unwrap_or_else(|| "关闭".to_owned());
+                                let tint = nsh_core::Color::from(nsh_core::element::color(
+                                    crate::theme::theme().primary,
+                                ))
+                                .0;
+                                serde_json::json!({
+                                    "showClose": close_button.get(),
+                                    "closeLabel": label,
+                                    "tintColor": tint,
+                                })
+                            })
+                            .on_native_event(move |e: &nsh_core::element::NativeEvent| {
+                                if e.name.as_ref() == "close" {
+                                    cx.emit(NativeSheetEvent::OpenChange(false));
+                                }
+                            }),
                     );
                 }
                 if let Some(label) = accessibility_label.get_untracked() {

@@ -1064,8 +1064,52 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
 @interface NSHListHost : UIView
 @property(nonatomic,strong) NSHListController *controller;
 @property(nonatomic,assign) BOOL plain;
+@property(nonatomic,weak) UIViewController *styledSheetOwner;
+@property(nonatomic,weak) UIViewController *styledSheetPage;
+@property(nonatomic,weak) UIViewController *styledSheetNav;
 @end
 @implementation NSHListHost
+- (UIViewController *)sheetOwnerController {
+    UIViewController *vc = self.controller.parentViewController;
+    while (vc.parentViewController) vc = vc.parentViewController;
+    return (vc && vc.presentingViewController && vc.sheetPresentationController) ? vc : nil;
+}
+- (void)restoreSheetBackground {
+    if (self.styledSheetOwner.isViewLoaded) {
+        self.styledSheetOwner.view.backgroundColor = UIColor.systemBackgroundColor;
+    }
+    if (self.styledSheetPage.isViewLoaded) {
+        self.styledSheetPage.view.backgroundColor = UIColor.systemBackgroundColor;
+    }
+    if (self.styledSheetNav.isViewLoaded) {
+        self.styledSheetNav.view.backgroundColor = nil;
+    }
+    self.styledSheetOwner = nil;
+    self.styledSheetPage = nil;
+    self.styledSheetNav = nil;
+}
+- (void)syncSheetBackground {
+    UIViewController *sheet = [self sheetOwnerController];
+    UIViewController *page = [self navigationContentController] ?: self.controller.parentViewController;
+    if (!sheet || !page || !page.isViewLoaded) {
+        if (self.styledSheetOwner) [self restoreSheetBackground];
+        return;
+    }
+    CGRect frameInPage = [self convertRect:self.bounds toView:page.view];
+    BOOL atTop = CGRectGetHeight(frameInPage) > 0 && CGRectGetMinY(frameInPage) <= 0.5;
+    if (!atTop) return;
+    // Sheet 从高档位动画缩回低档位时，内层视图会先按目标高度布局。
+    // 让 Sheet 与页面宿主视图沿用列表的动态系统底色，避免底部露出纯白断层。
+    UIColor *bg = self.controller.collectionView.backgroundColor;
+    if (!bg) return;
+    if (![sheet.view.backgroundColor isEqual:bg]) sheet.view.backgroundColor = bg;
+    if (![page.view.backgroundColor isEqual:bg]) page.view.backgroundColor = bg;
+    UINavigationController *nav = page.navigationController;
+    if (nav.isViewLoaded && ![nav.view.backgroundColor isEqual:bg]) nav.view.backgroundColor = bg;
+    self.styledSheetOwner = sheet;
+    self.styledSheetPage = page;
+    self.styledSheetNav = nav;
+}
 - (UIViewController *)navigationContentController {
     UIViewController *vc = self.controller.parentViewController;
     while (vc && vc.parentViewController
@@ -1096,6 +1140,7 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
 }
 - (void)unlink {
     [self.controller.wheelPanel dismissViewControllerAnimated:NO completion:nil];
+    [self restoreSheetBackground];
     if (@available(iOS 15.0, *)) {
         UIViewController *page = [self navigationContentController];
         if (page && [page contentScrollViewForEdge:NSDirectionalRectEdgeTop] == self.controller.collectionView) {
@@ -1123,14 +1168,16 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
         [self.controller didMoveToParentViewController:page];
     }
     [self syncNavigationContentScrollView];
+    [self syncSheetBackground];
 }
 - (void)syncHeaderTint {
+    if (!self.controller.emit) return;
+    UIViewController *page = [self navigationContentController];
+    UINavigationItem *item = page.navigationItem;
+    if (!item) return;
     if (@available(iOS 26.0, *)) {
-        if (!self.controller.tintHeader || !self.controller.emit) return;
-        UIViewController *page = [self navigationContentController];
-        UINavigationItem *item = page.navigationItem;
+        if (!self.controller.tintHeader) return;
         UIColor *color = self.controller.collectionView.tintColor;
-        if (!item) return;
         UINavigationBar *bar = page.navigationController.navigationBar;
         // UIKit 在推入时缓存返回项的外观。主题变化时重新提供已着色的返回项。
         for (UINavigationItem *target in (bar.topItem == item && bar.backItem ? @[item, bar.backItem] : @[item])) {
@@ -1160,6 +1207,27 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
                 }
             }
         }
+    } else if (self.controller.tintHeader || self.controller.notifyTitle) {
+        // iOS 26 以下图文导航项使用 plainButtonConfiguration，默认带 12 pt 左侧内边距。
+        // 去掉多余左缩进，使展开态图标与折叠态标准图片按钮及下方内容左缘对齐。
+        BOOL updated = NO;
+        for (UIBarButtonItem *button in item.leftBarButtonItems ?: @[]) {
+            if (![button.customView isKindOfClass:UIButton.class]) continue;
+            UIButton *custom = (UIButton *)button.customView;
+            UIButtonConfiguration *config = custom.configuration;
+            if (!config || !config.image || !config.title.length) continue;
+            NSDirectionalEdgeInsets insets = config.contentInsets;
+            if (insets.leading > 1.0) {
+                insets.leading = 0.5;
+                config.contentInsets = insets;
+                custom.configuration = config;
+                [custom sizeToFit];
+                updated = YES;
+            }
+        }
+        if (updated) {
+            [page.navigationController.navigationBar setNeedsLayout];
+        }
     }
 }
 - (void)didMoveToWindow {
@@ -1173,6 +1241,7 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
     [self.controller updateKeyboardAvoidance:NO];
     [self syncHeaderTint];
     [self syncNavigationContentScrollView];
+    [self syncSheetBackground];
 }
 @end
 
@@ -1201,7 +1270,11 @@ void nsh_table_update(NSHListHost *host,const uint8_t *bytes,size_t length) {
     [host attach];
     [host.controller update:model];
     __weak NSHListHost *weak = host;
-    dispatch_async(dispatch_get_main_queue(), ^{ [weak syncHeaderTint]; [weak.controller syncLargeTitle:NO]; });
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [weak syncHeaderTint];
+        [weak syncSheetBackground];
+        [weak.controller syncLargeTitle:NO];
+    });
 }
 // NSH 在同一批更新结束时才提交导航项。只对同一菜单的布局做动画，
 // 不替换宿主的导航项，也不保留旧菜单的回调。
@@ -1226,6 +1299,17 @@ void nsh_table_title_changed(NSHListHost *host) {
             [UIView animateWithDuration:0.35 delay:0
                 options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState
                 animations:^{ [bar layoutIfNeeded]; } completion:nil];
+        });
+    } else if (host.window && host.controller.notifyTitle) {
+        // 旧版 iOS 在 NSH 提交新导航项后立即校准图文按钮左内边距，避免首帧闪偏。
+        __weak NSHListHost *weak = host;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!weak.window || !weak.controller.emit) return;
+            [weak syncHeaderTint];
+            UINavigationBar *bar = [weak navigationContentController].navigationController.navigationBar;
+            if (bar.window) {
+                [UIView performWithoutAnimation:^{ [bar layoutIfNeeded]; }];
+            }
         });
     }
 }

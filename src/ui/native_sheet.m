@@ -72,16 +72,204 @@ static BOOL enabledThumb(UIView *view) {
 }
 @end
 
+// 标记由 NativeSheet 自动注入的默认关闭按钮，避免覆盖业务页面自行配置的右上角导航项。
+@interface NSHCSheetCloseItem : UIBarButtonItem
+@end
+@implementation NSHCSheetCloseItem
+@end
+
+static void *NSHCSheetCloseKVO = &NSHCSheetCloseKVO;
+
 @interface NSHCSheetAnchor : NSHCSheetBackdropAnchor
 @property(nonatomic, strong) NSHCSheetControlDrag *drag;
+@property(nonatomic, assign) void *context;
+@property(nonatomic, assign) NSHSheetEmit emit;
+@property(nonatomic, assign) BOOL showClose;
+@property(nonatomic, copy) NSString *closeLabel;
+@property(nonatomic, strong) UIColor *closeTint;
+@property(nonatomic, weak) UINavigationController *observedNav;
+@property(nonatomic, strong) NSHashTable<UINavigationItem *> *observedItems;
+@property(nonatomic, assign) BOOL syncingClose;
 @end
 
 @implementation NSHCSheetAnchor
+- (instancetype)initWithFrame:(CGRect)frame {
+    if (!(self = [super initWithFrame:frame])) return nil;
+    _showClose = YES;
+    _closeLabel = @"关闭";
+    _observedItems = [NSHashTable weakObjectsHashTable];
+    return self;
+}
+
+- (void)dealloc {
+    [self stopObservingClose];
+}
+
+- (void)stopObservingClose {
+    UINavigationController *nav = self.observedNav;
+    if (nav) {
+        @try {
+            [nav removeObserver:self forKeyPath:@"viewControllers" context:NSHCSheetCloseKVO];
+        } @catch (__unused NSException *e) {}
+        self.observedNav = nil;
+    }
+    for (UINavigationItem *item in self.observedItems.allObjects) {
+        @try {
+            [item removeObserver:self forKeyPath:@"rightBarButtonItems" context:NSHCSheetCloseKVO];
+        } @catch (__unused NSException *e) {}
+    }
+    [self.observedItems removeAllObjects];
+}
+
+- (UIViewController *)sheetOwnerController {
+    UIView *content = self.superview;
+    while (content && ![content.nextResponder isKindOfClass:UIViewController.class]) {
+        content = content.superview;
+    }
+    if (!content || [content isKindOfClass:UIWindow.class]) return nil;
+    UIViewController *owner = (UIViewController *)content.nextResponder;
+    while (owner.parentViewController) owner = owner.parentViewController;
+    return owner;
+}
+
+- (UINavigationController *)findNavigationControllerIn:(UIViewController *)root {
+    if (!root) return nil;
+    if ([root isKindOfClass:UINavigationController.class]) return (UINavigationController *)root;
+    for (UIViewController *child in root.childViewControllers) {
+        UINavigationController *found = [self findNavigationControllerIn:child];
+        if (found) return found;
+    }
+    return nil;
+}
+
+- (void)handleClosePressed:(id)sender {
+    if (self.emit) self.emit(self.context);
+}
+
+- (NSHCSheetCloseItem *)makeCloseItem {
+    NSHCSheetCloseItem *item;
+    if (@available(iOS 26.0, *)) {
+        UIImage *image = [UIImage systemImageNamed:@"xmark"];
+        item = [[NSHCSheetCloseItem alloc] initWithImage:image
+                                                   style:UIBarButtonItemStylePlain
+                                                  target:self
+                                                  action:@selector(handleClosePressed:)];
+        item.accessibilityLabel = self.closeLabel.length ? self.closeLabel : @"关闭";
+    } else {
+        NSString *title = self.closeLabel.length ? self.closeLabel : @"关闭";
+        item = [[NSHCSheetCloseItem alloc] initWithTitle:title
+                                                   style:UIBarButtonItemStylePlain
+                                                  target:self
+                                                  action:@selector(handleClosePressed:)];
+        item.accessibilityLabel = title;
+    }
+    item.accessibilityIdentifier = @"nsh.sheet.close";
+    if (self.closeTint) item.tintColor = self.closeTint;
+    return item;
+}
+
+- (void)syncCloseItemForNavigationItem:(UINavigationItem *)navItem {
+    if (!navItem || self.syncingClose) return;
+    if (![self.observedItems containsObject:navItem]) {
+        [navItem addObserver:self forKeyPath:@"rightBarButtonItems" options:0 context:NSHCSheetCloseKVO];
+        [self.observedItems addObject:navItem];
+    }
+    NSArray<UIBarButtonItem *> *current = navItem.rightBarButtonItems ?: @[];
+    NSMutableArray<UIBarButtonItem *> *custom = [NSMutableArray array];
+    NSHCSheetCloseItem *existing = nil;
+    for (UIBarButtonItem *item in current) {
+        if ([item isKindOfClass:NSHCSheetCloseItem.class]) {
+            if (!existing) existing = (NSHCSheetCloseItem *)item;
+        } else {
+            [custom addObject:item];
+        }
+    }
+    self.syncingClose = YES;
+    if (!self.showClose || custom.count > 0) {
+        // 页面已定制右上角按钮或显式关闭默认按钮时，仅清除我们注入的项，绝不覆盖自定义项。
+        if (current.count != custom.count) {
+            navItem.rightBarButtonItems = custom;
+        }
+    } else if (existing && current.count == 1) {
+        NSString *label = self.closeLabel.length ? self.closeLabel : @"关闭";
+        if (@available(iOS 26.0, *)) {
+            if (![existing.accessibilityLabel isEqualToString:label]) {
+                existing.accessibilityLabel = label;
+            }
+        } else {
+            if (![existing.title isEqualToString:label]) {
+                existing.title = label;
+                existing.accessibilityLabel = label;
+            }
+        }
+        if (self.closeTint && ![existing.tintColor isEqual:self.closeTint]) {
+            existing.tintColor = self.closeTint;
+        }
+    } else {
+        navItem.rightBarButtonItems = @[[self makeCloseItem]];
+    }
+    self.syncingClose = NO;
+}
+
+- (void)syncCloseButtons {
+    if (!self.window || !self.emit) return;
+    UIViewController *owner = [self sheetOwnerController];
+    UINavigationController *nav = [self findNavigationControllerIn:owner];
+    if (nav != self.observedNav) {
+        [self stopObservingClose];
+        self.observedNav = nav;
+        if (nav) {
+            [nav addObserver:self forKeyPath:@"viewControllers" options:0 context:NSHCSheetCloseKVO];
+        }
+    }
+    if (!nav) return;
+    for (UIViewController *vc in nav.viewControllers) {
+        [self syncCloseItemForNavigationItem:vc.navigationItem];
+    }
+}
+
+- (void)observeValueForKeyPath:(NSString *)keyPath
+                      ofObject:(id)object
+                        change:(NSDictionary<NSKeyValueChangeKey, id> *)change
+                       context:(void *)context {
+    if (context != NSHCSheetCloseKVO) {
+        [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+        return;
+    }
+    if (self.syncingClose || !self.window || !self.emit) return;
+    if ([keyPath isEqualToString:@"rightBarButtonItems"] && [object isKindOfClass:UINavigationItem.class]) {
+        [self syncCloseItemForNavigationItem:(UINavigationItem *)object];
+    } else if ([keyPath isEqualToString:@"viewControllers"]) {
+        [self syncCloseButtons];
+    }
+}
+
+- (void)updateConfig:(NSDictionary *)config {
+    if (![config isKindOfClass:NSDictionary.class]) return;
+    if ([config[@"showClose"] isKindOfClass:NSNumber.class]) {
+        self.showClose = [config[@"showClose"] boolValue];
+    }
+    if ([config[@"closeLabel"] isKindOfClass:NSString.class]) {
+        self.closeLabel = config[@"closeLabel"];
+    }
+    if ([config[@"tintColor"] isKindOfClass:NSNumber.class]) {
+        unsigned rgba = [config[@"tintColor"] unsignedIntValue];
+        self.closeTint = [UIColor colorWithRed:((rgba >> 24) & 255) / 255.0
+                                         green:((rgba >> 16) & 255) / 255.0
+                                          blue:((rgba >> 8) & 255) / 255.0
+                                         alpha:(rgba & 255) / 255.0];
+    }
+    [self syncCloseButtons];
+}
+
 - (void)didMoveToWindow {
     [super didMoveToWindow];
     [self.drag.view removeGestureRecognizer:self.drag];
     self.drag = nil;
-    if (!self.window) return;
+    if (!self.window) {
+        [self stopObservingClose];
+        return;
+    }
     // 锚点自己的宿主尺寸为零。只在它所属的 Sheet 内容视图上监听。
     UIView *content = self.superview;
     while (content && ![content.nextResponder isKindOfClass:UIViewController.class]) {
@@ -100,11 +288,34 @@ static BOOL enabledThumb(UIView *view) {
     drag.delegate = drag;
     [content addGestureRecognizer:drag];
     self.drag = drag;
+
+    [self syncCloseButtons];
+    // 同一批挂载内 nav_stack 的子页可能在稍后的主线程回合才挂到 UINavigationController。
+    __weak typeof(self) weak = self;
+    dispatch_async(dispatch_get_main_queue(), ^{ [weak syncCloseButtons]; });
 }
 @end
 
-UIView *NSHSheetAnchor(void) {
+UIView *NSHSheetAnchor(void *ctx, NSHSheetEmit emit) {
     NSHCSheetAnchor *anchor = [NSHCSheetAnchor new];
     anchor.userInteractionEnabled = NO;
+    anchor.context = ctx;
+    anchor.emit = emit;
     return anchor;
+}
+
+void NSHSheetAnchorUpdate(UIView *view, const uint8_t *bytes, size_t len) {
+    if (![view isKindOfClass:NSHCSheetAnchor.class] || !bytes || !len) return;
+    NSDictionary *config = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:bytes length:len]
+                                                           options:0
+                                                             error:nil];
+    [(NSHCSheetAnchor *)view updateConfig:config];
+}
+
+void NSHSheetAnchorDetach(UIView *view) {
+    if (![view isKindOfClass:NSHCSheetAnchor.class]) return;
+    NSHCSheetAnchor *anchor = (NSHCSheetAnchor *)view;
+    anchor.emit = NULL;
+    anchor.context = NULL;
+    [anchor stopObservingClose];
 }
