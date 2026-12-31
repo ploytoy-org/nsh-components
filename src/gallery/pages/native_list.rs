@@ -1149,7 +1149,7 @@ fn large_title_demo_page(
             ]
         })
         .header_right_items(move || vec![HeaderItem::new("返回").on_press(close)])
-        .header_left(dynamic(move || {
+        .header_left(view().pl(px(10.)).child(dynamic(move || {
             let current = workspace.get();
             let show_title = linkage_on.get() && !collapsed.get();
             ui::native_select(
@@ -1189,7 +1189,7 @@ fn large_title_demo_page(
                 move || Some(SharedString::from(workspace.get())),
                 move |id| workspace.set(id.to_string()),
             )
-        }))
+        })))
         .header_right(
             ui::button()
                 .variant(ui::ButtonVariant::Ghost)
