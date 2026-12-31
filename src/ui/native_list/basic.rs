@@ -6,9 +6,11 @@ pub(super) fn body(
     native_controls: Option<Reactive<bool>>,
     separator_left: Option<Reactive<Points>>,
     separator_right: Option<Reactive<Points>>,
+    item_padding: Option<Reactive<EdgeInsets>>,
     feedback: RowFeedback,
     send: impl Fn(&str, ListAction) + Copy + 'static,
 ) -> impl IntoElement {
+    let grid_width = signal(390.0_f32);
     // 导航、编辑选中、对勾、输入、开关和取色只更新绑定，保留滚动位置、焦点和控件实例。
     let structure = computed(move || {
         let mut m = model.get();
@@ -69,21 +71,123 @@ pub(super) fn body(
             );
         let mut body = view()
             .pb_safe_area_plus(px(24.))
-            .when(m.plain, |v| v.bg(|| theme().card))
-            .when(!m.plain, |v| v.px_4());
+            .when(m.cards, |v| {
+                v.px_4().on_layout(move |frame: &Bounds<Points>| {
+                    let w = frame.size.width.0;
+                    if w > 0. && (grid_width.get_untracked() - w).abs() > 1. {
+                        grid_width.set(w);
+                    }
+                })
+            })
+            .when(!m.cards && m.plain, |v| v.bg(|| theme().card))
+            .when(!m.cards && !m.plain, |v| v.px_4());
         for s in &m.sections {
-            let mut card = ui::item_group()
-                .bg(|| theme().card)
-                .text_color(|| theme().card_foreground)
-                .when(!m.plain, |v| v.rounded(|| theme().radius).overflow_hidden());
             if !s.title.is_empty() || s.header_menu.is_some() {
                 body = body.child(header(s, m.disabled || m.editing, native_menu, send));
-            } else {
-                card = card.mt_4();
             }
             // 全组均指定图标时，缺少对应 NSH 图标就统一省略，保持目录文字对齐。
             let show_icons = !s.rows.iter().all(|r| !r.symbol.is_empty())
                 || s.rows.iter().all(|r| symbol(&r.symbol).is_some());
+            if m.cards {
+                let columns = computed(move || {
+                    let width = grid_width.get();
+                    ((width - 20.0) / 176.0).floor().clamp(1.0, 4.0) as usize
+                });
+                let section = s.clone();
+                let list_model = m.clone();
+                let item_padding_grid = item_padding.clone();
+                let grid = dynamic(move || {
+                    let cols = columns.get().max(1);
+                    let mut container = view().gap(px(12.)).when(
+                        section.title.is_empty() && section.header_menu.is_none(),
+                        |v| v.mt_4(),
+                    );
+                    for chunk in section.rows.chunks(cols) {
+                        let mut line = view().flex_row().gap(px(12.));
+                        for r in chunk {
+                            let actions = list_model.actions(&section, r);
+                            let has_menu = !list_model.editing
+                                && !list_model.disabled
+                                && !r.disabled
+                                && !actions.is_empty();
+                            let menu = if has_menu {
+                                Some(RowMenu {
+                                    actions,
+                                    system: system_menu,
+                                    #[cfg(target_os = "android")]
+                                    anchor: element_ref(),
+                                    #[cfg(target_os = "android")]
+                                    shared_open: signal(false),
+                                })
+                            } else {
+                                None
+                            };
+                            let mut tile = card_item(
+                                model,
+                                &list_model,
+                                r,
+                                show_icons,
+                                item_padding_grid.clone(),
+                                send,
+                            );
+                            if let Some(menu) = menu {
+                                #[cfg(target_os = "ios")]
+                                if system_menu {
+                                    tile = view()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .rounded(px(20.))
+                                        .overflow_hidden()
+                                        .child(tile)
+                                        .child(ios::row_menu(actions, r.id.clone(), send))
+                                        .into_element();
+                                } else {
+                                    tile = context_menu(tile, menu, &r.id, send);
+                                }
+                                #[cfg(not(target_os = "ios"))]
+                                {
+                                    tile = context_menu(tile, menu, &r.id, send);
+                                }
+                                #[cfg(target_os = "android")]
+                                {
+                                    tile = view()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .child(tile)
+                                        .child(menu.android_anchor(r.id.clone(), send))
+                                        .into_element();
+                                }
+                            }
+                            line = line.child(view().flex_1().min_w_0().child(tile));
+                        }
+                        for _ in chunk.len()..cols {
+                            line = line.child(view().flex_1().min_w_0());
+                        }
+                        container = container.child(line);
+                    }
+                    container
+                });
+                body = body.child(grid);
+                if !s.footer.is_empty() {
+                    body = body.child(
+                        text(s.footer.clone())
+                            .px_4()
+                            .pt_2()
+                            .pb_1()
+                            .text_size(px(13.))
+                            .line_height(px(18.))
+                            .text_color(|| theme().muted_foreground),
+                    );
+                }
+                continue;
+            }
+            let mut card = ui::item_group()
+                .bg(|| theme().card)
+                .text_color(|| theme().card_foreground)
+                .when(!m.plain, |v| v.rounded(|| theme().radius).overflow_hidden());
+            if s.title.is_empty() && s.header_menu.is_none() {
+                card = card.mt_4();
+            }
             for (index, r) in s.rows.iter().enumerate() {
                 if index > 0 {
                     let previous = &s.rows[index - 1];
@@ -156,6 +260,7 @@ pub(super) fn body(
                         native_menu,
                         show_icons,
                     },
+                    item_padding.clone(),
                     menu.filter(|_| label_menu),
                     send,
                 );
@@ -359,6 +464,7 @@ fn row(
     m: &ListModel,
     r: &ListRow,
     flags: RowRenderFlags,
+    item_padding: Option<Reactive<EdgeInsets>>,
     label_menu: Option<RowMenu<'_>>,
     send: impl Fn(&str, ListAction) + Copy + 'static,
 ) -> AnyElement {
@@ -400,21 +506,39 @@ fn row(
     };
     let minimum: f32 = if r.subtitle.is_empty() { 52. } else { 69. };
     let choice_menu = label_menu.is_some() && input_height == 0.;
+    let default_py = if choice_menu {
+        0.
+    } else if matches!(r.kind, ListKind::Input(_) | ListKind::Switch(_)) {
+        8.
+    } else {
+        12.
+    };
     let mut row = ui::item()
         .content_center()
         .border(px(0.))
         .rounded_none()
-        .px_4()
         .gap_3()
-        .py(px(if choice_menu {
-            0.
-        } else if matches!(r.kind, ListKind::Input(_) | ListKind::Switch(_)) {
-            8.
-        } else {
-            12.
-        }))
         .min_h(px(minimum.max(input_height + 16.)))
         .when(disabled, |v| v.opacity(0.45_f32));
+    if let Some(padding) = item_padding {
+        let top = padding.clone();
+        let right = padding.clone();
+        let bottom = padding.clone();
+        let left = padding;
+        row = row
+            .pt(move || if choice_menu { px(0.) } else { top.get().top })
+            .pr(move || right.get().right)
+            .pb(move || {
+                if choice_menu {
+                    px(0.)
+                } else {
+                    bottom.get().bottom
+                }
+            })
+            .pl(move || left.get().left);
+    } else {
+        row = row.px_4().py(px(default_py));
+    }
     let edit_selected = (m.editing && !disabled).then(|| {
         let key = r.id.clone();
         computed(move || model.with(|m| m.selected.contains(&key)))
@@ -904,23 +1028,186 @@ fn selection(selected: Memo<bool>, square: bool) -> impl IntoElement {
         ))
 }
 
+fn card_item(
+    model: Signal<ListModel>,
+    m: &ListModel,
+    r: &ListRow,
+    show_icons: bool,
+    item_padding: Option<Reactive<EdgeInsets>>,
+    send: impl Fn(&str, ListAction) + Copy + 'static,
+) -> AnyElement {
+    let disabled = m.disabled || r.disabled || (m.editing && !r.selectable);
+    let key_active = r.id.clone();
+    let is_active = computed(move || {
+        model.with(|m| {
+            !m.editing
+                && m.find(&key_active)
+                    .is_some_and(|(_, row)| row.kind == ListKind::Action && row.checked)
+        })
+    });
+    let edit_selected = (m.editing && !disabled).then(|| {
+        let key = r.id.clone();
+        computed(move || model.with(|m| m.selected.contains(&key)))
+    });
+
+    let mut label = view().flex_1().min_w_0().gap(px(3.)).child(
+        text(r.title.clone())
+            .text_size(px(16.))
+            .line_height(px(21.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(|| theme().card_foreground)
+            .number_of_lines(2u32),
+    );
+    if !r.subtitle.is_empty() {
+        label = label.child(
+            text(r.subtitle.clone())
+                .text_size(px(12.))
+                .line_height(px(16.))
+                .text_color(|| theme().muted_foreground)
+                .number_of_lines(2u32),
+        );
+    }
+
+    let mut inner = view()
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .min_h(px(80.))
+        .when(disabled, |v| v.opacity(0.45_f32));
+    if let Some(padding) = item_padding {
+        let top = padding.clone();
+        let right = padding.clone();
+        let bottom = padding.clone();
+        let left = padding;
+        inner = inner
+            .pt(move || top.get().top)
+            .pr(move || right.get().right)
+            .pb(move || bottom.get().bottom)
+            .pl(move || left.get().left);
+    } else {
+        inner = inner.px_4().py(px(14.));
+    }
+    if let Some(selected) = edit_selected {
+        inner = inner.child(selection(selected, m.square_selection));
+    }
+    if let Some((glyph, color)) = &r.glyph {
+        inner = inner.child(
+            view().w(px(24.)).items_center().justify_center().child(
+                text(glyph.clone())
+                    .text_size(px(22.))
+                    .text_color(rgb(*color)),
+            ),
+        );
+    } else if show_icons && let Some(icon) = symbol(&r.symbol) {
+        inner = inner.child(
+            view().w(px(24.)).items_center().justify_center().child(
+                ui::icon()
+                    .name(icon)
+                    .text_color(|| theme().primary)
+                    .w(px(22.))
+                    .h(px(22.)),
+            ),
+        );
+    }
+    inner = inner.child(label);
+    if !m.editing && r.kind == ListKind::Action {
+        inner = inner.child(when(is_active, checkmark));
+    } else if !m.editing && r.kind == ListKind::Navigation {
+        inner = inner.child(
+            ui::icon()
+                .name(ui::IconName::ChevronRight)
+                .text_color(|| theme().muted_foreground.opacity(0.6)),
+        );
+    }
+
+    let key = r.id.clone();
+    let pulse = (!m.editing && matches!(r.kind, ListKind::Action | ListKind::Switch(_)))
+        .then(|| animated_value(0.));
+    let surface = view()
+        .relative()
+        .w_full()
+        .rounded(px(20.))
+        .overflow_hidden()
+        .bg(|| theme().card)
+        .border(px(1.5))
+        .border_color(move || {
+            if is_active.get() {
+                theme().primary
+            } else {
+                AdaptiveColor::TRANSPARENT
+            }
+        })
+        .child(
+            view()
+                .absolute()
+                .inset_0()
+                .pointer_events(PointerEvents::None)
+                .bg(move || {
+                    if let Some(selected) = edit_selected {
+                        edit_background(selected.get())
+                    } else if is_active.get() {
+                        theme().primary.opacity(0.08)
+                    } else {
+                        AdaptiveColor::TRANSPARENT
+                    }
+                }),
+        )
+        .when_some(pulse, |v, p| v.child(tap_layer(p)))
+        .child(inner);
+
+    if m.press(&r.id).is_none() {
+        return surface.into_element();
+    }
+    let mut btn = nsh_base::button()
+        .w_full()
+        .rounded(px(20.))
+        .hover(|v| v.bg(row_hover_bg))
+        .active(|v| v.bg(row_active_bg))
+        .focus_visible(|v| v.border_2().border_color(|| theme().ring))
+        .accessibility_label(r.title.clone())
+        .on_press(move || {
+            if let Some(action) = model.with_untracked(|m| m.press(&key)) {
+                let was_active = is_active.get_untracked();
+                send(&key, action);
+                let became_active = !was_active && is_active.get_untracked();
+                if let Some(pulse) = pulse
+                    && !became_active
+                {
+                    play_tap(pulse);
+                }
+            }
+        })
+        .child(surface);
+    if let Some(selected) = edit_selected {
+        btn = btn.selected(selected);
+    } else if r.kind == ListKind::Action {
+        btn = btn.selected(is_active);
+    }
+    btn.into_element()
+}
+
 // 仅使用有对应含义的 NSH 图标，无法映射的 SF Symbol 留空。
 fn symbol(name: &str) -> Option<ui::IconName> {
     use ui::IconName::*;
     Some(match name {
-        "square.grid.2x2" | "rectangle.3.group" => LayoutDashboard,
+        "square.grid.2x2" | "rectangle.3.group" | "map" => LayoutDashboard,
         "rectangle.stack" | "macwindow.on.rectangle" => Copy,
         "info.circle" => Info,
         "person.2" | "person.crop.circle" => User,
         "slider.horizontal.3" => Settings,
         "calendar" => Calendar,
         "nosign" => X,
-        "tag" => Tag,
+        "tag" | "paintpalette" => Tag,
         "magnifyingglass" => Search,
         "chevron.up.chevron.down" => ChevronsUpDown,
         "exclamationmark.triangle" => TriangleAlert,
         "checkmark.square" => Check,
         "trash" => Trash2,
+        "externaldrive" | "internaldrive" | "folder" => Folder,
+        "folder.badge.plus" => Plus,
+        "doc.text" | "doc.richtext" | "doc" => File,
+        "archivebox" => Archive,
+        "sparkles" | "textformat.size" => Activity,
         _ => return None,
     })
 }

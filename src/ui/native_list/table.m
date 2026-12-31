@@ -122,6 +122,8 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
 @property(nonatomic,assign) CGFloat clearance;
 @property(nonatomic,assign) BOOL cards;
 @property(nonatomic,assign) BOOL plain;
+@property(nonatomic,assign) BOOL hasCheckedCard;
+@property(nonatomic,copy) NSArray<NSNumber *> *itemPadding;
 @property(nonatomic,strong) NSHListData *source;
 @property(nonatomic,strong) UIImpactFeedbackGenerator *switchFeedback;
 @property(nonatomic,copy) NSString *opened;
@@ -144,6 +146,30 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
 @property(nonatomic,assign) BOOL collapsed;
 @property(nonatomic,strong) NSMutableDictionary<NSString *, NSNumber *> *selectionDelta;
 @end
+static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) {
+    UIBackgroundConfiguration *bg = [UIBackgroundConfiguration listGroupedCellConfiguration];
+    bg.cornerRadius = 20;
+    if (active) {
+        UIColor *accent = tint ?: UIColor.systemBlueColor;
+        bg.strokeColor = accent;
+        bg.strokeWidth = 1.5;
+        bg.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
+            UIColor *base = [UIColor.secondarySystemGroupedBackgroundColor resolvedColorWithTraitCollection:tc];
+            UIColor *fg = [accent resolvedColorWithTraitCollection:tc];
+            CGFloat br = 1, bgc = 1, bb = 1, ba = 1;
+            CGFloat fr = 0, fgc = 0, fb = 0, fa = 1;
+            [base getRed:&br green:&bgc blue:&bb alpha:&ba];
+            [fg getRed:&fr green:&fgc blue:&fb alpha:&fa];
+            CGFloat mix = (tc.userInterfaceStyle == UIUserInterfaceStyleDark) ? 0.18 : 0.08;
+            return [UIColor colorWithRed:br * (1.0 - mix) + fr * mix
+                                   green:bgc * (1.0 - mix) + fgc * mix
+                                    blue:bb * (1.0 - mix) + fb * mix
+                                   alpha:1.0];
+        }];
+    }
+    return bg;
+}
+
 @implementation NSHListController
 - (void)send:(NSString *)key kind:(NSString *)kind value:(id)value {
     if (!self.emit || !key) return;
@@ -309,7 +335,21 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
     content.secondaryTextProperties.color = UIColor.secondaryLabelColor;
     content.secondaryTextProperties.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
     content.textToSecondaryTextVerticalPadding = 3.0;
-    if (@available(iOS 26.0, *)) {
+    if (self.itemPadding.count == 4) {
+        content.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(
+            [self.itemPadding[0] doubleValue],
+            [self.itemPadding[1] doubleValue],
+            [self.itemPadding[2] doubleValue],
+            [self.itemPadding[3] doubleValue]
+        );
+    } else if (self.cards) {
+        NSDirectionalEdgeInsets margins = content.directionalLayoutMargins;
+        margins.top = MAX(margins.top, 14.0);
+        margins.bottom = MAX(margins.bottom, 14.0);
+        margins.leading = MAX(margins.leading, 16.0);
+        margins.trailing = MAX(margins.trailing, 14.0);
+        content.directionalLayoutMargins = margins;
+    } else if (@available(iOS 26.0, *)) {
         // iOS 26+ 系统默认行高与边距已放宽，直接沿用系统规格。
     } else {
         NSDirectionalEdgeInsets margins = content.directionalLayoutMargins;
@@ -458,12 +498,13 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
     if ([r[@"search"] boolValue]) {
         cell.backgroundConfiguration = UIBackgroundConfiguration.clearConfiguration;
     } else if (self.cards) {
-        UIBackgroundConfiguration *bg = [UIBackgroundConfiguration listGroupedCellConfiguration];
-        bg.cornerRadius = 20;
-        cell.backgroundConfiguration = bg;
+        BOOL active = !self.collectionView.isEditing && checked && [kind isEqual:@"press"];
+        cell.backgroundConfiguration = NSHCardBackground(active, self.collectionView.tintColor);
         content.textProperties.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
         content.textProperties.numberOfLines = 2;
         content.secondaryTextProperties.numberOfLines = 2;
+    } else {
+        cell.backgroundConfiguration = [cell defaultBackgroundConfiguration];
     }
     cell.contentConfiguration = content;
     // 滚动容器已处理安全区。行跨过导航栏或底部时，不能把遮挡高度再计入自适应行高，
@@ -835,7 +876,12 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
     [list endEditing:YES];
     NSString *key = [self.source itemIdentifierForIndexPath:path];
     NSDictionary *r = self.source.rows[key];
-    if (![r[@"kind"] isEqual:@"open"]) {
+    BOOL willActivateCard = self.cards && [r[@"kind"] isEqual:@"press"] && ![r[@"checked"] boolValue] && self.hasCheckedCard;
+    if (willActivateCard) {
+        // 即将切换到单选激活卡片样式时，松手立即取消系统灰色选中层，直接过渡到主题色激活态。
+        self.tapped = nil;
+        [list deselectItemAtIndexPath:path animated:NO];
+    } else if (![r[@"kind"] isEqual:@"open"]) {
         // 快速点按时同一轮取消选中会跳过高亮。只在确认点按后短暂保留系统选中态。
         self.tapped = key;
         NSUInteger generation = ++self.tapGeneration;
@@ -937,6 +983,12 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
     NSNumber *delay = model[@"delaysContentTouches"];
     if ([delay isKindOfClass:NSNumber.class]) self.collectionView.delaysContentTouches = delay.boolValue;
     [self syncRefresh:model];
+    BOOL cards = [model[@"cards"] boolValue];
+    BOOL cardsChanged = (cards != self.cards);
+    self.cards = cards;
+    NSArray<NSNumber *> *padding = [model[@"itemPadding"] isKindOfClass:NSArray.class] ? model[@"itemPadding"] : nil;
+    BOOL paddingChanged = !(self.itemPadding == padding || [self.itemPadding isEqual:padding]);
+    self.itemPadding = padding;
     BOOL editing = [model[@"editing"] boolValue];
     if (editing != self.collectionView.isEditing) {
         [self.collectionView endEditing:YES];
@@ -952,6 +1004,7 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
     NSMutableDictionary *rows = [NSMutableDictionary dictionary], *groups = [NSMutableDictionary dictionary];
     NSMutableArray *reload = [NSMutableArray array];
     NSMutableArray *choices = [NSMutableArray array];
+    BOOL hasCheckedCard = NO;
     for (NSDictionary *group in model[@"sections"]) {
         NSString *section = group[@"id"];
         groups[section] = group;
@@ -964,10 +1017,14 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
         for (NSDictionary *r in group[@"rows"]) {
             NSString *key = r[@"id"];
             rows[key] = r;
+            if (self.cards && !editing && [r[@"kind"] isEqual:@"press"] && [r[@"checked"] boolValue]) {
+                hasCheckedCard = YES;
+            }
             [snapshot appendItemsWithIdentifiers:@[key] intoSectionWithIdentifier:section];
             NSIndexPath *path = [self.source indexPathForItemIdentifier:key];
             if (!path || refreshHeader) continue;
-            if (tintChanged && [r[@"button"] isKindOfClass:NSNumber.class]) {
+            if (cardsChanged || paddingChanged ||
+                (tintChanged && ([r[@"button"] isKindOfClass:NSNumber.class] || (self.cards && [r[@"checked"] boolValue])))) {
                 [reload addObject:key];
                 continue;
             }
@@ -992,8 +1049,16 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
                 }
                 if (choice && control) [choices addObject:key];
                 if (colorRow) [(NSHListColorAccessory *)control update:r];
-                if ([r[@"kind"] isEqual:@"press"] && !control)
+                if ([r[@"kind"] isEqual:@"press"] && !control) {
                     cell.accessories = checked ? @[[UICellAccessoryCheckmark new]] : @[];
+                    if (self.cards) {
+                        if (!editing && checked && ![old[@"checked"] boolValue]) {
+                            if ([self.tapped isEqual:key]) self.tapped = nil;
+                            [self.collectionView deselectItemAtIndexPath:path animated:NO];
+                        }
+                        cell.backgroundConfiguration = NSHCardBackground(!editing && checked, tint);
+                    }
+                }
             }
             // 菜单收起时 UIKit 需要原 cell 还原预览。未聚焦的输入框也只同步文本。
             // 宿主拒绝变更时同样要回写受控值，保留输入法组合文本和相同文本的光标。
@@ -1011,6 +1076,7 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
             }
         }
     }
+    self.hasCheckedCard = hasCheckedCard;
     if (self.wheelPanel && ![rows[self.wheelKey] isEqual:self.source.rows[self.wheelKey]])
         [self.wheelPanel dismissViewControllerAnimated:YES completion:nil];
     self.source.groups = groups;
@@ -1047,7 +1113,10 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
             }
         }
     }
-    if (structural || reload.count || snapshot.reloadedSectionIdentifiers.count)
+    if (cardsChanged) {
+        [self.collectionView.collectionViewLayout invalidateLayout];
+    }
+    if (structural || cardsChanged || reload.count || snapshot.reloadedSectionIdentifiers.count)
         [self.source applySnapshot:snapshot animatingDifferences:NO];
     if (structural && self.watchTitle && !editing && previous.numberOfItems) [self restoreLargeTitleAtTop];
     if (editing || self.opened || (self.tapped && !NSHListCanHighlight(rows[self.tapped]))) self.tapped = nil;
@@ -1059,6 +1128,7 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
 @interface NSHListHost : UIView
 @property(nonatomic,strong) NSHListController *controller;
 @property(nonatomic,assign) BOOL plain;
+@property(nonatomic,assign) BOOL cards;
 @property(nonatomic,weak) UIViewController *styledSheetOwner;
 @property(nonatomic,weak) UIViewController *styledSheetPage;
 @property(nonatomic,weak) UIViewController *styledSheetNav;
@@ -1199,18 +1269,20 @@ void *nsh_table_create(void *ctx, NSHListEmit emit) {
 void nsh_table_update(NSHListHost *host,const uint8_t *bytes,size_t length) {
     NSDictionary *model = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:bytes length:length] options:0 error:nil];
     BOOL plain = [model[@"plain"] boolValue];
-    if (plain != host.plain) {
+    BOOL cards = [model[@"cards"] boolValue];
+    if (plain != host.plain || cards != host.cards) {
         [host unlink];
         NSHListController *old = host.controller;
         host.controller = [NSHListController new];
         host.controller.plain = plain;
+        host.controller.cards = cards;
         host.controller.context = old.context;
         host.controller.emit = old.emit;
         old.emit = NULL;
         host.plain = plain;
+        host.cards = cards;
     }
     host.controller.clearance = [model[@"clearance"] doubleValue];
-    host.controller.cards = [model[@"cards"] boolValue];
     [host attach];
     [host.controller update:model];
     __weak NSHListHost *weak = host;

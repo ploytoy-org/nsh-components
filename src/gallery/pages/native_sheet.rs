@@ -331,14 +331,19 @@ fn list_sheet_demo() -> impl IntoElement {
         ui::card_content()
             .gap_3()
             .child(
-                row()
-                    .child(action("多档列表（默认关闭）", move || {
-                        picking_folder.set(false);
-                        form_model.update(|m| m.opened = None);
-                        default_open.set(true);
-                    }))
+                view()
+                    .gap_2()
+                    .child(
+                        action("多档列表（默认关闭）", move || {
+                            picking_folder.set(false);
+                            form_model.update(|m| m.opened = None);
+                            default_open.set(true);
+                        })
+                        .w_full(),
+                    )
                     .child(
                         ui::button()
+                            .w_full()
                             .variant(ui::ButtonVariant::Outline)
                             .on_press(move |_: &_| custom_open.set(true))
                             .child("自定义右上角（默认按钮让位）"),
@@ -375,7 +380,9 @@ fn list_sheet_demo() -> impl IntoElement {
                                         ui::native_list_with_options(
                                             form_model,
                                             false,
-                                            ui::NativeListOptions::default().tint_header(),
+                                            ui::NativeListOptions::default()
+                                                .navigation_page()
+                                                .tint_header(),
                                             move |id, act| match (id, act) {
                                                 ("title", ListAction::Input(v)) => {
                                                     form_model.update(|m| {
@@ -440,7 +447,9 @@ fn list_sheet_demo() -> impl IntoElement {
                                         ui::native_list_with_options(
                                             folder_model,
                                             false,
-                                            ui::NativeListOptions::default().tint_header(),
+                                            ui::NativeListOptions::default()
+                                                .navigation_page()
+                                                .tint_header(),
                                             move |id, act| {
                                                 if act == ListAction::Press {
                                                     folder_model.update(|m| {
@@ -490,7 +499,9 @@ fn list_sheet_demo() -> impl IntoElement {
                                     ui::native_list_with_options(
                                         custom_model,
                                         false,
-                                        ui::NativeListOptions::default().tint_header(),
+                                        ui::NativeListOptions::default()
+                                            .navigation_page()
+                                            .tint_header(),
                                         move |id, act| match (id, act) {
                                             ("tag", ListAction::Input(v)) => {
                                                 custom_model.update(|m| {

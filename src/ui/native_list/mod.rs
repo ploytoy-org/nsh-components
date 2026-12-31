@@ -285,6 +285,13 @@ impl ListRow {
         self
     }
 
+    /// 设置当前行的单选激活或勾选状态。
+    /// 普通列表在右侧显示主题色对勾；卡片网格模式同时呈现主题色描边、淡主题色底纹与勾选标记。
+    pub fn checked(mut self, checked: bool) -> Self {
+        self.checked = checked;
+        self
+    }
+
     menu_builder!();
 }
 
@@ -489,6 +496,72 @@ impl RowFeedback {
 type RefreshTask = std::pin::Pin<Box<dyn Future<Output = ()>>>;
 
 /// 控件与滚动行为。默认沿用系统触摸延迟，不启用下拉刷新。
+/// 各平台是否启用 `large_title_collapsed` 滚动折叠联动。
+///
+/// 未启用的平台会将 `large_title_collapsed` 保持为 `true`（即始终只显示图标，避免与顶栏常驻标题重复）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LargeTitleCollapsePlatforms {
+    /// iOS：默认 `true`（跟随 UIKit 原生大标题高度折叠/展开）。
+    pub ios: bool,
+    /// Android：默认 `false`（Android 顶栏标题常驻栏内，默认始终仅显示图标）。
+    pub android: bool,
+    /// 桌面端与 Web：默认 `false`。
+    pub desktop: bool,
+}
+
+impl Default for LargeTitleCollapsePlatforms {
+    fn default() -> Self {
+        Self {
+            ios: true,
+            android: false,
+            desktop: false,
+        }
+    }
+}
+
+impl LargeTitleCollapsePlatforms {
+    /// 在所有平台均开启大标题折叠联动。
+    pub fn all() -> Self {
+        Self {
+            ios: true,
+            android: true,
+            desktop: true,
+        }
+    }
+
+    /// 在所有平台均关闭联动（始终保持收起/仅图标）。
+    pub fn none() -> Self {
+        Self {
+            ios: false,
+            android: false,
+            desktop: false,
+        }
+    }
+
+    pub fn ios(mut self, enabled: bool) -> Self {
+        self.ios = enabled;
+        self
+    }
+
+    pub fn android(mut self, enabled: bool) -> Self {
+        self.android = enabled;
+        self
+    }
+
+    pub fn desktop(mut self, enabled: bool) -> Self {
+        self.desktop = enabled;
+        self
+    }
+
+    pub fn enabled_for(self, os: nsh_core::platform::Os) -> bool {
+        match os {
+            nsh_core::platform::Os::Ios => self.ios,
+            nsh_core::platform::Os::Android => self.android,
+            _ => self.desktop,
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct NativeListOptions {
     navigation_page: bool,
@@ -496,20 +569,32 @@ pub struct NativeListOptions {
     native_controls: Option<Reactive<bool>>,
     separator_left: Option<Reactive<Points>>,
     separator_right: Option<Reactive<Points>>,
+    item_padding: Option<Reactive<EdgeInsets>>,
     delays: Option<Reactive<bool>>,
     refresh: Option<Box<dyn Fn() -> RefreshTask>>,
     collapsed: Option<Signal<bool>>,
+    collapse_platforms: Option<Reactive<LargeTitleCollapsePlatforms>>,
     leading_title: Option<String>,
     tint_header: bool,
 }
 
-// 仅在透明导航栏下的 Android 页面使用，避免在带工具栏的列表里重复避让。
+#[derive(Clone, Debug, PartialEq, Props)]
+struct NavigationInsetProps {
+    #[prop(default)]
+    fallback: Prop<bool>,
+}
+
+// Android 透明导航栏下读取 cx.insets().top 避让状态栏与标题栏；固定导航栏时为 0。
 #[component]
-fn NavigationInset(cx: Scope<NoEvent>) -> impl IntoElement {
+fn NavigationInset(props: NavigationInsetProps, cx: Scope<NoEvent>) -> impl IntoElement {
     view().flex_shrink_0().h(move || {
         let top = cx.insets().top;
-        // Android 首次回报覆盖范围前，先预留标准工具栏，避免首行短暂落在栏下。
-        if top == px(0.) { px(56.) } else { top }
+        // Android 首次回报覆盖范围前，显式标记为导航页时先预留标准工具栏，避免首行短暂落在栏下。
+        if top == px(0.) && props.fallback.get() {
+            px(56.)
+        } else {
+            top
+        }
     })
 }
 
@@ -527,15 +612,33 @@ impl NativeListOptions {
         self
     }
 
-    /// iOS 原生列表驱动大标题折叠时同步状态，其他平台保留初始值。
+    /// 列表驱动大标题折叠时同步状态（默认仅 iOS 开启，Android / 桌面端默认保持收起仅图标，
+    /// 可通过 [`Self::large_title_collapse_platforms`] 按平台开启或关闭）。
     pub fn large_title_collapsed(mut self, collapsed: Signal<bool>) -> Self {
         self.collapsed = Some(collapsed);
         self
     }
 
-    #[cfg(feature = "gallery")]
-    pub(crate) fn navigation_page(mut self) -> Self {
+    /// 配置各平台是否开启 `large_title_collapsed` 联动（支持响应式动态切换）。
+    pub fn large_title_collapse_platforms(
+        mut self,
+        platforms: impl IntoReactive<LargeTitleCollapsePlatforms>,
+    ) -> Self {
+        self.collapse_platforms = Some(platforms.into_reactive());
+        self
+    }
+
+    /// 标记为占满透明导航页的主列表：Android 首次布局前先预留 56dp 顶部工具栏避让，
+    /// 并同步驱动桌面/Web Sheet 顶栏滚动配色。
+    pub fn navigation_page(mut self) -> Self {
         self.navigation_page = true;
+        self
+    }
+
+    /// 统一调整列表行或卡片网格单元格的内边距（同时作用于普通列表与卡片网格，iOS 原生与 Basic 均生效）。
+    /// 未设置时使用各平台默认留白。
+    pub fn item_padding(mut self, padding: impl IntoReactive<EdgeInsets>) -> Self {
+        self.item_padding = Some(padding.into_reactive());
         self
     }
 
@@ -604,14 +707,39 @@ pub fn native_list_with_options(
         native_controls,
         separator_left,
         separator_right,
+        item_padding,
         delays,
         refresh,
         collapsed,
+        collapse_platforms,
         leading_title,
         tint_header,
     } = options;
     #[cfg(not(target_os = "ios"))]
-    let _ = (collapsed, tint_header, leading_title);
+    let _ = (tint_header, leading_title);
+    let current_os = nsh_core::element::os();
+    let collapse_enabled = computed(move || {
+        collapse_platforms
+            .as_ref()
+            .map_or_else(LargeTitleCollapsePlatforms::default, Reactive::get)
+            .enabled_for(current_os)
+    });
+    let scroll_y = stored(px(0.));
+    if let Some(state) = collapsed {
+        effect(move || {
+            let enabled = collapse_enabled.get();
+            if !enabled {
+                if !state.get_untracked() {
+                    state.set(true);
+                }
+            } else if !cfg!(target_os = "ios") {
+                let want = scroll_y.get() >= px(40.);
+                if state.get_untracked() != want {
+                    state.set(want);
+                }
+            }
+        });
+    }
     let refreshing = signal(false);
     let on_refresh = refresh.map(|refresh| {
         move || {
@@ -654,25 +782,48 @@ pub fn native_list_with_options(
         return ios::table(
             model,
             send,
-            delays,
             refreshing,
             on_refresh,
             feedback,
-            (collapsed, tint_header, leading_title),
+            ios::IosTableOptions {
+                delays,
+                collapsed,
+                collapse_enabled,
+                tint_header,
+                leading_title,
+                item_padding,
+            },
         );
     }
+    let update_collapsed = move |offset_y: Points| {
+        scroll_y.replace(offset_y);
+        if let Some(state) = collapsed {
+            if !collapse_enabled.get_untracked() {
+                if !state.get_untracked() {
+                    state.set(true);
+                }
+                return;
+            }
+            let current = state.get_untracked();
+            if !current && offset_y >= px(40.) {
+                state.set(true);
+            } else if current && offset_y <= px(24.) {
+                state.set(false);
+            }
+        }
+    };
     let make_list = move || {
-        let inset = navigation_page && nsh_core::element::os() == nsh_core::platform::Os::Android;
+        let android = nsh_core::element::os() == nsh_core::platform::Os::Android;
         let mut list = ui::page_scroll(scroll())
             .flex_1()
             .when(navigation_page, ui::follow_sheet_header)
-            .when(inset, |v| {
-                let top = signal(px(56.));
+            .when(android, |v| {
+                let top = signal(if navigation_page { px(56.) } else { px(0.) });
                 v.scrollbar_inset(move || EdgeInsets {
                     top: top.get(),
                     ..Default::default()
                 })
-                .child(navigation_inset().on_layout(
+                .child(navigation_inset().fallback(navigation_page).on_layout(
                     move |frame: &Bounds<Points>| {
                         top.set(frame.size.height);
                     },
@@ -686,12 +837,21 @@ pub fn native_list_with_options(
             native_controls.clone(),
             separator_left.clone(),
             separator_right.clone(),
+            item_padding.clone(),
             feedback,
             send,
         ))
     };
     let Some(refresh) = on_refresh else {
-        return make_list().into_element();
+        let list = make_list();
+        return if collapsed.is_some() {
+            list.on_scroll(move |event: &nsh_core::element::ScrollEvent| {
+                update_collapsed(event.offset.y.max(px(0.)));
+            })
+            .into_element()
+        } else {
+            list.into_element()
+        };
     };
     // NSH 依据 Refresh 监听器启用下拉手势。只在可刷新性改变时重建滚动容器，
     // 保留当前位置，刷新任务跟随列表而非临时的 Scroll。
@@ -703,7 +863,9 @@ pub fn native_list_with_options(
         let list = make_list()
             .content_offset(point(px(0.), offset.get()))
             .on_scroll(move |event: &nsh_core::element::ScrollEvent| {
-                offset.replace(event.offset.y.max(px(0.)));
+                let y = event.offset.y.max(px(0.));
+                offset.replace(y);
+                update_collapsed(y);
             });
         if enabled.get() {
             let refresh = refresh.clone();

@@ -825,9 +825,51 @@ mod gallery_test {
         let mut app = Headless::start(cfg).unwrap();
         app.first_render().unwrap();
 
-        // 卡片网格专题页
+        // 卡片网格专题页（含单选激活态、卡片/列表切换、新增与多选删除）
         app.press("text:卡片网格").unwrap();
         app.wait_for("text:共 6 张卡片").unwrap();
+        // 验证双列卡片同行并排布局
+        let left_card = app
+            .screen()
+            .layout("text:My Notes")
+            .unwrap()
+            .unwrap()
+            .bounds;
+        let right_card = app
+            .screen()
+            .layout("text:研发文档")
+            .unwrap()
+            .unwrap()
+            .bounds;
+        assert!(
+            right_card.origin.x > left_card.origin.x + px(80.),
+            "卡片网格应按多列并排渲染: left={left_card:?} right={right_card:?}"
+        );
+        // 点击切换到另一张激活卡片
+        app.press("text:研发文档").unwrap();
+        app.wait_for("text:当前激活：研发文档").unwrap();
+        // 切换为普通列表模式后仍保持单选激活，并可切回卡片网格
+        app.press("text:列表").unwrap();
+        app.wait_for("text:共 6 项").unwrap();
+        let list_top = app
+            .screen()
+            .layout("text:My Notes")
+            .unwrap()
+            .unwrap()
+            .bounds;
+        let list_second = app
+            .screen()
+            .layout("text:研发文档")
+            .unwrap()
+            .unwrap()
+            .bounds;
+        assert!(
+            list_second.origin.y > list_top.origin.y + px(20.),
+            "切回列表模式后应纵向排列: top={list_top:?} second={list_second:?}"
+        );
+        app.press("text:卡片").unwrap();
+        app.wait_for("text:共 6 张卡片").unwrap();
+
         app.press("text:新增卡片").unwrap();
         app.wait_for("text:共 7 张卡片").unwrap();
         app.press("text:编辑").unwrap();
@@ -841,8 +883,10 @@ mod gallery_test {
         app.press("text:返回").unwrap();
         app.wait_for("text:专题演示").unwrap();
 
-        // 大标题折叠联动专题页与子页往返
+        // 大标题折叠联动专题页：桌面默认仅图标，开启本端联动后展开，并验证子页往返
         app.press("text:大标题折叠联动").unwrap();
+        app.wait_for("text:本端仅图标").unwrap();
+        app.press("text:开启联动").unwrap();
         app.wait_for("text:大标题已展开").unwrap();
         app.wait_for("text:示例笔记 01.md").unwrap();
         app.press("text:示例笔记 01.md").unwrap();
@@ -851,6 +895,106 @@ mod gallery_test {
         app.wait_for("text:示例笔记 01.md").unwrap();
         app.press("text:返回").unwrap();
         app.wait_for("text:专题演示").unwrap();
+    }
+
+    #[test]
+    fn basic_item_padding_and_android_transparent_large_title_inset_work() {
+        use super::{ListModel, ListRow, ListSection};
+        use nsh_components::ui::LargeTitleCollapsePlatforms;
+        use nsh_core::EdgeInsets;
+
+        #[component]
+        fn PaddedCardsAndLargeTitle() -> impl IntoElement {
+            let collapsed = signal(false);
+            let platforms = signal(LargeTitleCollapsePlatforms::default());
+            let mut m = ListModel {
+                cards: true,
+                ..ListModel::default()
+            };
+            let mut sec = ListSection::new("s", "工作区");
+            for i in 1..=12 {
+                sec = sec.row(
+                    ListRow::new(format!("c{i}"), format!("卡片 {i}"))
+                        .subtitle("说明")
+                        .checked(i == 1),
+                );
+            }
+            m = m.section(sec);
+            let model = signal(m);
+            nsh_components::base::nav_stack().flex_1().child(
+                nsh_components::base::nav_page()
+                    .key("android-large")
+                    .title("工作区")
+                    .header_title_align(nsh_core::HeaderTitleAlign::Center)
+                    .header_large_title(true)
+                    .header_transparent(true)
+                    .header_background_on_scroll(true)
+                    .child(
+                        view()
+                            .flex_1()
+                            .child(native_list_with_options(
+                                model,
+                                true,
+                                NativeListOptions::default()
+                                    .navigation_page()
+                                    .large_title_collapsed(collapsed)
+                                    .large_title_collapse_platforms(platforms)
+                                    .item_padding(EdgeInsets {
+                                        top: px(18.),
+                                        right: px(20.),
+                                        bottom: px(18.),
+                                        left: px(24.),
+                                    }),
+                                |_, _| {},
+                            ))
+                            .child(
+                                view()
+                                    .flex_row()
+                                    .gap_2()
+                                    .child(text(move || {
+                                        if collapsed.get() {
+                                            "状态：已折叠"
+                                        } else {
+                                            "状态：已展开"
+                                        }
+                                    }))
+                                    .child(
+                                        nsh_components::ui::button()
+                                            .on_press(move |_: &_| {
+                                                platforms.update(|p| p.android = !p.android)
+                                            })
+                                            .child("切换安卓联动"),
+                                    ),
+                            ),
+                    ),
+            )
+        }
+
+        let mut cfg = EngineConfig::new(nsh_testing::windowed_root::<PaddedCardsAndLargeTitle>());
+        cfg.environment.os = nsh_core::platform::Os::Android;
+        cfg.environment.idiom = nsh_core::platform::Idiom::Phone;
+        cfg.header_heights = (px(56.), px(96.));
+        cfg.viewport = nsh_core::Size::new(px(400.), px(600.));
+        let mut app = Headless::start(cfg).unwrap();
+        app.first_render().unwrap();
+        // Android 默认常驻仅图标（collapsed = true）
+        app.wait_for("text:状态：已折叠").unwrap();
+
+        let first = app.screen().layout("text:卡片 1").unwrap().unwrap().bounds;
+        assert!(
+            first.origin.y >= px(56.),
+            "Android 透明大标题下列表首项不应与标题栏重叠: {first:?}"
+        );
+        // 显式开启 Android 联动后，顶部恢复展开，向下滚动超过阈值后同步折叠
+        app.press("text:切换安卓联动").unwrap();
+        app.wait_for("text:状态：已展开").unwrap();
+        app.drag(
+            "text:卡片 5",
+            point(px(0.), px(-260.)),
+            nsh_testing::DragOptions::default(),
+        )
+        .unwrap();
+        app.wait_for("text:状态：已折叠").unwrap();
     }
 
     #[test]

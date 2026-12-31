@@ -79,15 +79,31 @@ pub(crate) fn register_ios(c: &Components) {
     )
 }
 
+pub(super) struct IosTableOptions {
+    pub(super) delays: Option<Reactive<bool>>,
+    pub(super) collapsed: Option<Signal<bool>>,
+    pub(super) collapse_enabled: Memo<bool>,
+    pub(super) tint_header: bool,
+    pub(super) leading_title: Option<String>,
+    pub(super) item_padding: Option<Reactive<EdgeInsets>>,
+}
+
 pub(super) fn table(
     model: Signal<ListModel>,
     send: impl Fn(&str, ListAction) + Copy + 'static,
-    delays: Option<Reactive<bool>>,
     refreshing: Signal<bool>,
     on_refresh: Option<impl Fn() + 'static>,
     feedback: RowFeedback,
-    (collapsed, tint_header, leading_title): (Option<Signal<bool>>, bool, Option<String>),
+    options: IosTableOptions,
 ) -> AnyElement {
+    let IosTableOptions {
+        delays,
+        collapsed,
+        collapse_enabled,
+        tint_header,
+        leading_title,
+        item_padding,
+    } = options;
     let revision = signal(0u32);
     let picking_color = signal(None::<(String, [f32; 4])>);
 
@@ -181,7 +197,7 @@ pub(super) fn table(
         json!({
             "revision": revision.get(),
             "tintHeader": tint_header,
-            "watchTitle": collapsed.is_some(),
+            "watchTitle": collapsed.is_some() && collapse_enabled.get(),
             "leadingTitle": leading_title,
             "notifyActivation": feedback.0.is_some(),
             "delaysContentTouches": delays.as_ref().map(Reactive::get),
@@ -192,6 +208,10 @@ pub(super) fn table(
             "editing": m.editing,
             "clearance": m.bottom_clearance,
             "cards": m.cards,
+            "itemPadding": item_padding.as_ref().map(|p| {
+                let e = p.get();
+                json!([e.top.0, e.left.0, e.bottom.0, e.right.0])
+            }),
             "plain": m.plain,
             "dark": nsh_core::element::dark(),
             "color": nsh_core::Color::from(nsh_core::element::color(theme().primary)).0,
@@ -201,7 +221,8 @@ pub(super) fn table(
     let receive = move |e: &nsh_core::element::NativeEvent| {
         let v = &e.data;
         if v.as_array().is_some_and(|a| a.len() == 2) && v[0] == "largeTitle" {
-            if let Some(state) = collapsed
+            if collapse_enabled.get_untracked()
+                && let Some(state) = collapsed
                 && let Some(value) = v[1].as_bool()
                 && state.get_untracked() != value
             {
