@@ -817,6 +817,43 @@ mod gallery_test {
     }
 
     #[test]
+    fn showcase_cards_grid_and_large_title_pages_work() {
+        let mut cfg = EngineConfig::new(nsh_testing::windowed_root::<ListsPage>());
+        cfg.environment.os = nsh_core::platform::Os::MacOs;
+        cfg.environment.idiom = nsh_core::platform::Idiom::Desktop;
+        cfg.viewport = nsh_core::Size::new(px(420.), px(1200.));
+        let mut app = Headless::start(cfg).unwrap();
+        app.first_render().unwrap();
+
+        // 卡片网格专题页
+        app.press("text:卡片网格").unwrap();
+        app.wait_for("text:共 6 张卡片").unwrap();
+        app.press("text:新增卡片").unwrap();
+        app.wait_for("text:共 7 张卡片").unwrap();
+        app.press("text:编辑").unwrap();
+        app.wait_for("text:已选 0 项").unwrap();
+        app.press("text:My Notes").unwrap();
+        app.wait_for("text:已选 1 项").unwrap();
+        app.press("text:删除所选").unwrap();
+        app.wait_for("text:已删除 1 张卡片").unwrap();
+        app.press("text:完成").unwrap();
+        app.wait_for("text:共 6 张卡片").unwrap();
+        app.press("text:返回").unwrap();
+        app.wait_for("text:专题演示").unwrap();
+
+        // 大标题折叠联动专题页与子页往返
+        app.press("text:大标题折叠联动").unwrap();
+        app.wait_for("text:大标题已展开").unwrap();
+        app.wait_for("text:示例笔记 01.md").unwrap();
+        app.press("text:示例笔记 01.md").unwrap();
+        app.wait_for("text:所属工作区：My Notes").unwrap();
+        app.press("text:返回").unwrap();
+        app.wait_for("text:示例笔记 01.md").unwrap();
+        app.press("text:返回").unwrap();
+        app.wait_for("text:专题演示").unwrap();
+    }
+
+    #[test]
     fn windows_and_linux_basic_context_menu_use_shared_menu() {
         use nsh_core::platform::{Idiom, Os};
         for os in [Os::Windows, Os::Linux] {

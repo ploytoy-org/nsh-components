@@ -1,7 +1,10 @@
 use crate::gallery::{desktop_nav_header, page_bg};
 use crate::theme::theme;
 use crate::ui::{self, ListAction, ListModel, ListRow as Row, ListSection as Section};
-use nsh_core::prelude::*;
+use nsh_core::{
+    element::{desktop::MenuItem as Menu, header::HeaderItem},
+    prelude::*,
+};
 use ui::DropdownItem as OptionItem;
 use ui::ListColorPresentation::{Auto, Popover, Sheet};
 
@@ -22,6 +25,23 @@ fn initial_list_model() -> ListModel {
     let actions = &["复制标题", "共享", "删除"];
     let model = ListModel::default()
         .menu(actions)
+        .section(
+            Section::new("showcase", "专题演示")
+                .row(
+                    Row::new("cards-demo", "卡片网格")
+                        .subtitle("自适应多列圆角卡片，支持编辑多选与操作菜单")
+                        .symbol("square.grid.2x2")
+                        .navigation()
+                        .selectable(false),
+                )
+                .row(
+                    Row::new("large-title-demo", "大标题折叠联动")
+                        .subtitle("滚动折叠大标题时自动收起左上角工作区菜单")
+                        .symbol("textformat.size")
+                        .navigation()
+                        .selectable(false),
+                ),
+        )
         .section(
             Section::new("name", "名称")
                 .row(Row::new("input", "工作区名称").input("nsh-components", false))
@@ -167,6 +187,13 @@ pub(in crate::gallery) fn screens(root: nsh_core::element::NavPage) -> Vec<AnyEl
     let delays = signal(true);
     let refresh_count = signal(0u32);
     let last = signal(String::new());
+    let large_title_collapsed = signal(false);
+    let large_title_workspace = signal(String::from("My Notes"));
+    let large_title_note = signal(None::<String>);
+    let large_title_notes_model = signal(initial_large_title_notes_model());
+    let cards_model = signal(initial_cards_model());
+    let cards_last = signal(String::new());
+    let cards_seq = signal(7u32);
 
     let handle = move |id: &str, a: ListAction| {
         model.update(|m| {
@@ -505,7 +532,16 @@ pub(in crate::gallery) fn screens(root: nsh_core::element::NavPage) -> Vec<AnyEl
         )
         .child(modify_last);
 
-    let close = move || model.update(|m| m.opened = None);
+    let close = move || {
+        model.update(|m| m.opened = None);
+        large_title_collapsed.set(false);
+        large_title_note.set(None);
+        large_title_notes_model.update(|m| m.opened = None);
+    };
+    let close_large_note = move || {
+        large_title_notes_model.update(|m| m.opened = None);
+        large_title_note.set(None);
+    };
     let list = view()
         .flex_1()
         .bg(page_bg)
@@ -542,6 +578,18 @@ pub(in crate::gallery) fn screens(root: nsh_core::element::NavPage) -> Vec<AnyEl
                     .unwrap_or_else(|| "未命名工作区".into());
                 (m.opened.clone().unwrap_or_default(), name)
             });
+            if id == "cards-demo" {
+                return cards_demo_page(cards_model, cards_last, cards_seq, close);
+            }
+            if id == "large-title-demo" {
+                return large_title_demo_page(
+                    large_title_workspace,
+                    large_title_collapsed,
+                    large_title_notes_model,
+                    large_title_note,
+                    close,
+                );
+            }
             let title = match id.as_str() {
                 "members" => "工作区成员",
                 "added" => "新增行",
@@ -566,5 +614,387 @@ pub(in crate::gallery) fn screens(root: nsh_core::element::NavPage) -> Vec<AnyEl
                 )
         },
     );
-    vec![root.child(list).into_element(), details.into_element()]
+    let large_title_detail = when(
+        move || large_title_note.get().is_some(),
+        move || {
+            let note_title = large_title_note.get_untracked().unwrap_or_default();
+            let ws_name = large_title_workspace.get_untracked();
+            crate::gallery::Header::Fixed
+                .page()
+                .key(format!("native-list-large-note-{note_title}"))
+                .title(note_title.clone())
+                .on_dismiss(close_large_note)
+                .child(ui::sheet_page_back().on_back(close_large_note))
+                .header(desktop_nav_header(
+                    note_title.clone(),
+                    Some(close_large_note),
+                    None,
+                ))
+                .child(
+                    view().flex_1().p_4().bg(page_bg).child(
+                        crate::gallery::section(&note_title).child(
+                            ui::card_content()
+                                .gap_2()
+                                .child(text(format!("所属工作区：{ws_name}")))
+                                .child(crate::gallery::note(
+                                    "返回大标题页后，滚动回顶部或继续向下滚动，观察左上角菜单与大标题折叠联动是否保持一致。",
+                                )),
+                        ),
+                    ),
+                )
+        },
+    );
+    vec![
+        root.child(list).into_element(),
+        details.into_element(),
+        large_title_detail.into_element(),
+    ]
+}
+
+fn initial_cards_model() -> ListModel {
+    let mut model = ListModel {
+        cards: true,
+        ..ListModel::default()
+    };
+    model = model
+        .section(
+            Section::new("pinned", "常用工作区")
+                .row(
+                    Row::new("card-notes", "My Notes")
+                        .subtitle("128 篇笔记 · 本地")
+                        .symbol("externaldrive")
+                        .menu(&["重命名", "设为默认", "导出"]),
+                )
+                .row(
+                    Row::new("card-docs", "研发文档")
+                        .subtitle("46 篇笔记 · iCloud")
+                        .symbol("doc.text")
+                        .menu(&["重命名", "设为默认", "导出"]),
+                )
+                .row(
+                    Row::new("card-ideas", "灵感收集")
+                        .subtitle("83 篇笔记 · 本地")
+                        .symbol("sparkles")
+                        .menu(&["重命名", "设为默认", "导出"]),
+                )
+                .row(
+                    Row::new("card-archive", "项目归档")
+                        .subtitle("19 篇笔记 · 只读")
+                        .symbol("archivebox")
+                        .menu(&["导出", "删除"]),
+                ),
+        )
+        .section(
+            Section::new("shared", "共享空间")
+                .row(
+                    Row::new("card-design", "设计规范")
+                        .subtitle("32 篇笔记 · 团队")
+                        .symbol("paintpalette")
+                        .menu(&["查看成员", "退出共享"]),
+                )
+                .row(
+                    Row::new("card-roadmap", "产品路线图")
+                        .subtitle("14 篇笔记 · 团队")
+                        .symbol("map")
+                        .menu(&["查看成员", "退出共享"]),
+                ),
+        );
+    model
+}
+
+fn cards_demo_page(
+    cards_model: Signal<ListModel>,
+    cards_last: Signal<String>,
+    cards_seq: Signal<u32>,
+    close: impl Fn() + Copy + 'static,
+) -> nsh_core::element::NavPage {
+    let editing = computed(move || cards_model.with(|m| m.editing));
+    let toggle_edit = move || {
+        cards_model.update(|m| {
+            m.editing = !m.editing;
+            m.selected.clear();
+        });
+    };
+    let handle = move |id: &str, action: ListAction| {
+        cards_model.update(|m| {
+            let title = m.row_mut(id).map(|r| r.title.clone()).unwrap_or_default();
+            match action {
+                ListAction::Press => cards_last.set(format!("点击卡片：{title}")),
+                ListAction::Select(v) => {
+                    if v {
+                        m.selected.insert(id.into());
+                    } else {
+                        m.selected.remove(id);
+                    }
+                    cards_last.set(format!(
+                        "{}{title}",
+                        if v { "已选中 " } else { "已取消选中 " }
+                    ));
+                }
+                ListAction::Menu(item) => {
+                    if item == "删除" {
+                        for section in &mut m.sections {
+                            section.rows.retain(|r| r.id != id);
+                        }
+                        m.selected.remove(id);
+                        cards_last.set(format!("已删除卡片：{title}"));
+                    } else {
+                        cards_last.set(format!("{title} · {item}"));
+                    }
+                }
+                _ => {}
+            }
+        });
+    };
+    let add_or_delete = dynamic(move || {
+        let is_editing = editing.get();
+        let selected_count = cards_model.with(|m| m.selected.len());
+        let label = if is_editing {
+            if selected_count > 0 {
+                "删除所选"
+            } else {
+                "全选"
+            }
+        } else {
+            "新增卡片"
+        };
+        ui::system_controls::list_button(
+            label,
+            ui::SystemButtonStyle::Standard,
+            false,
+            (96., 36.),
+            move || {
+                cards_model.update(|m| {
+                    if m.editing {
+                        if m.selected.is_empty() {
+                            m.selected = selectable_rows(m).map(|r| r.id.clone()).collect();
+                            cards_last.set(format!("已全选 {} 张卡片", m.selected.len()));
+                        } else {
+                            let removed = m.selected.len();
+                            for section in &mut m.sections {
+                                section.rows.retain(|r| !m.selected.contains(&r.id));
+                            }
+                            m.selected.clear();
+                            cards_last.set(format!("已删除 {removed} 张卡片"));
+                        }
+                    } else {
+                        let n = cards_seq.get_untracked();
+                        cards_seq.set(n + 1);
+                        if let Some(section) = m.sections.first_mut() {
+                            section.rows.push(
+                                Row::new(format!("card-new-{n}"), format!("新建工作区 {n}"))
+                                    .subtitle("0 篇笔记 · 刚刚创建")
+                                    .symbol("folder.badge.plus")
+                                    .menu(&["重命名", "删除"]),
+                            );
+                        }
+                        cards_last.set(format!("已新增：新建工作区 {n}"));
+                    }
+                });
+            },
+        )
+    });
+
+    crate::gallery::Header::Fixed
+        .page()
+        .key("native-list-cards-demo")
+        .title("卡片网格")
+        .on_dismiss(close)
+        .child(ui::sheet_page_back().on_back(close))
+        .header_right_items(move || {
+            vec![HeaderItem::new(if editing.get() { "完成" } else { "编辑" }).on_press(toggle_edit)]
+        })
+        .header(desktop_nav_header(
+            "卡片网格",
+            Some(close),
+            Some(
+                ui::button()
+                    .variant(ui::ButtonVariant::Ghost)
+                    .size(ui::Size::Sm)
+                    .on_press(move |_: &_| toggle_edit())
+                    .child(text(move || if editing.get() { "完成" } else { "编辑" }))
+                    .into_element(),
+            ),
+        ))
+        .child(
+            view()
+                .flex_1()
+                .bg(page_bg)
+                .child(ui::native_list_with_options(
+                    cards_model,
+                    false,
+                    ui::NativeListOptions::default().tint_header(),
+                    handle,
+                ))
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_3()
+                        .px_4()
+                        .pt_2()
+                        .pb_safe_area_plus(px(8.))
+                        .bg(|| theme().background)
+                        .border_t_1()
+                        .border_color(|| theme().border)
+                        .child(ui::badge().variant(ui::BadgeVariant::Secondary).child(text(
+                            move || {
+                                cards_model.with(|m| {
+                                    if m.editing {
+                                        format!("已选 {} 项", m.selected.len())
+                                    } else {
+                                        let total: usize =
+                                            m.sections.iter().map(|s| s.rows.len()).sum();
+                                        format!("共 {total} 张卡片")
+                                    }
+                                })
+                            },
+                        )))
+                        .child(
+                            text(move || {
+                                cards_last.with(|v| {
+                                    if v.is_empty() {
+                                        "iOS 自适应多列圆角卡片，长按卡片可打开菜单".to_owned()
+                                    } else {
+                                        v.clone()
+                                    }
+                                })
+                            })
+                            .flex_1()
+                            .min_w(px(0.))
+                            .truncate()
+                            .text_size(px(12.))
+                            .text_color(|| theme().muted_foreground),
+                        )
+                        .child(add_or_delete),
+                ),
+        )
+}
+
+fn initial_large_title_notes_model() -> ListModel {
+    let mut section = Section::new("notes", "最近笔记")
+        .footer("向上滚动折叠大标题，观察左上角工作区按钮与大标题同步收起和展开。");
+    for i in 1..=20 {
+        let group = if i <= 5 {
+            "今天"
+        } else if i <= 12 {
+            "过去 7 天"
+        } else {
+            "更早"
+        };
+        section = section.row(
+            Row::new(format!("note-{i:02}"), format!("示例笔记 {i:02}.md"))
+                .subtitle(&format!("{group} · {}.{} KB", i % 5 + 1, (i * 3) % 10))
+                .symbol("doc.text")
+                .navigation()
+                .selectable(false),
+        );
+    }
+    ListModel::default().section(section)
+}
+
+fn large_title_demo_page(
+    workspace: Signal<String>,
+    collapsed: Signal<bool>,
+    notes_model: Signal<ListModel>,
+    opened_note: Signal<Option<String>>,
+    close: impl Fn() + Copy + 'static,
+) -> nsh_core::element::NavPage {
+    const WORKSPACES: [&str; 3] = ["My Notes", "研发文档", "灵感收集"];
+
+    crate::gallery::Header::Large
+        .page()
+        .key("native-list-large-title-demo")
+        .title(move || SharedString::from(workspace.get()))
+        .header_back_visible(false)
+        .on_dismiss(close)
+        .child(ui::sheet_page_back().on_back(close))
+        .header_left_items(move || {
+            let current = workspace.get();
+            let menus = WORKSPACES
+                .iter()
+                .map(|&name| {
+                    Menu::new(name)
+                        .checked(current == name)
+                        .on_select(move || workspace.set(name.to_owned()))
+                })
+                .collect::<Vec<_>>();
+            let item = if !cfg!(target_os = "ios") || collapsed.get() {
+                HeaderItem::symbol("externaldrive")
+            } else {
+                HeaderItem::symbol_title("externaldrive", current.as_str())
+            };
+            vec![
+                item.key("gallery.large-title.workspace-menu")
+                    .label(format!("切换工作区，{current}"))
+                    .menu(menus),
+            ]
+        })
+        .header_right_items(move || vec![HeaderItem::new("返回").on_press(close)])
+        .header(desktop_nav_header(
+            workspace.get_untracked(),
+            Some(close),
+            None,
+        ))
+        .child(
+            view()
+                .flex_1()
+                .bg(page_bg)
+                .child(ui::native_list_with_options(
+                    notes_model,
+                    false,
+                    ui::NativeListOptions::default()
+                        .tint_header()
+                        .large_title_collapsed(collapsed),
+                    move |id, action| {
+                        if action == ListAction::Open {
+                            let title = notes_model.with_untracked(|m| {
+                                m.sections
+                                    .iter()
+                                    .flat_map(|s| &s.rows)
+                                    .find(|r| r.id == id)
+                                    .map(|r| r.title.clone())
+                                    .unwrap_or_else(|| id.to_owned())
+                            });
+                            notes_model.update(|m| m.opened = Some(id.to_owned()));
+                            opened_note.set(Some(title));
+                        }
+                    },
+                ))
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_3()
+                        .px_4()
+                        .pt_2()
+                        .pb_safe_area_plus(px(8.))
+                        .bg(|| theme().background)
+                        .border_t_1()
+                        .border_color(|| theme().border)
+                        .child(ui::badge().variant(ui::BadgeVariant::Secondary).child(text(
+                            move || {
+                                if collapsed.get() {
+                                    "大标题已折叠"
+                                } else {
+                                    "大标题已展开"
+                                }
+                            },
+                        )))
+                        .child(
+                            text(move || {
+                                if collapsed.get() {
+                                    "左上角已收起为纯图标，点击仍可切换工作区"
+                                } else {
+                                    "向上滚动折叠大标题，或点击任意笔记测试子页返回"
+                                }
+                            })
+                            .flex_1()
+                            .min_w(px(0.))
+                            .truncate()
+                            .text_size(px(12.))
+                            .text_color(|| theme().muted_foreground),
+                        ),
+                ),
+        )
 }

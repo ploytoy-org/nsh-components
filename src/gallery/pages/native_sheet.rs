@@ -1,7 +1,7 @@
-use crate::gallery::{Header, desktop_nav_header, note, row, section_desc};
+use crate::gallery::{Header, desktop_nav_header, note, page_bg, row, section_desc};
 use crate::theme::theme;
-use crate::ui;
-use nsh_core::prelude::*;
+use crate::ui::{self, ListAction, ListModel, ListRow, ListSection};
+use nsh_core::{element::header::HeaderItem, prelude::*};
 
 fn fraction(value: f32) -> SheetDetent {
     SheetDetent::Fraction(Percentage(value))
@@ -246,6 +246,276 @@ fn stack_demo() -> impl IntoElement {
     )
 }
 
+fn list_sheet_demo() -> impl IntoElement {
+    let default_open = signal(false);
+    let custom_open = signal(false);
+    let picking_folder = signal(false);
+    let summary = signal("尚未提交".to_owned());
+
+    let form_model = signal(
+        ListModel::default()
+            .section(
+                ListSection::new("basic", "基本信息")
+                    .row(ListRow::new("title", "名称").input("未命名笔记.md", false))
+                    .row(
+                        ListRow::new("folder", "位置")
+                            .navigation()
+                            .value("/")
+                            .symbol("folder")
+                            .selectable(false),
+                    )
+                    .row(
+                        ListRow::new("template", "模板")
+                            .picker(&["空白笔记", "会议纪要", "周报模板"], "空白笔记"),
+                    ),
+            )
+            .section(ListSection::new("submit", "").row(ListRow::new("create", "创建").button())),
+    );
+    let folder_model = signal({
+        let mut section = ListSection::new("folders", "目标目录");
+        for path in ["/", "/工作", "/随笔", "/归档"] {
+            let mut item = ListRow::new(path, path).symbol("folder").selectable(false);
+            item.checked = path == "/";
+            section = section.row(item);
+        }
+        ListModel::default().section(section)
+    });
+    let custom_model = signal(
+        ListModel::default().section(
+            ListSection::new("meta", "属性设置")
+                .footer("页面已声明自定义右侧「保存」按钮，iOS 默认关闭按钮会自动让位。")
+                .row(ListRow::new("tag", "标签").input("验收记录", false))
+                .row(ListRow::new("pin", "置顶笔记").switch(true))
+                .row(ListRow::info("override", "右上角状态", "自定义「保存」")),
+        ),
+    );
+
+    let close_default = move || {
+        picking_folder.set(false);
+        form_model.update(|m| m.opened = None);
+        default_open.set(false);
+    };
+    let back_folder = move || {
+        form_model.update(|m| m.opened = None);
+        picking_folder.set(false);
+    };
+    let save_custom = move || {
+        let (tag, pinned) = custom_model.with_untracked(|m| {
+            let tag = m
+                .sections
+                .iter()
+                .flat_map(|s| &s.rows)
+                .find(|r| r.id == "tag")
+                .map(|r| r.value.clone())
+                .unwrap_or_default();
+            let pinned = m
+                .sections
+                .iter()
+                .flat_map(|s| &s.rows)
+                .find(|r| r.id == "pin")
+                .is_some_and(|r| matches!(r.kind, ui::ListKind::Switch(true)));
+            (tag, pinned)
+        });
+        summary.set(format!(
+            "已保存属性（标签：{tag}，{}）",
+            if pinned { "置顶" } else { "未置顶" }
+        ));
+        custom_open.set(false);
+    };
+
+    section_desc(
+        "NativeList 与默认关闭按钮",
+        "Medium / Large 多档 Sheet 内嵌 nav_stack 与 NativeList。iOS 26+ 默认右上角为主题色 ×，iOS 26 以下为主题色「关闭」；声明自定义右侧按钮时自动让位。",
+    )
+    .child(
+        ui::card_content()
+            .gap_3()
+            .child(
+                row()
+                    .child(action("多档列表（默认关闭）", move || {
+                        picking_folder.set(false);
+                        form_model.update(|m| m.opened = None);
+                        default_open.set(true);
+                    }))
+                    .child(
+                        ui::button()
+                            .variant(ui::ButtonVariant::Outline)
+                            .on_press(move |_: &_| custom_open.set(true))
+                            .child("自定义右上角（默认按钮让位）"),
+                    ),
+            )
+            .child(note(move || format!("最近结果：{}", summary.get())))
+            .child(
+                ui::native_sheet()
+                    .open(default_open)
+                    .detents(vec![SheetDetent::Medium, SheetDetent::Large])
+                    .default_detent(SheetDetent::Medium)
+                    .panel_background(|| Some(page_bg()))
+                    .on_open_change(move |v: &bool| {
+                        if !*v {
+                            picking_folder.set(false);
+                            form_model.update(|m| m.opened = None);
+                        }
+                        default_open.set(*v);
+                    })
+                    .child(
+                        nsh_base::nav_stack()
+                            .flex_1()
+                            .child(
+                                Header::Inline
+                                    .page()
+                                    .key("demo-list-sheet-root")
+                                    .title("新建笔记")
+                                    .header(desktop_nav_header(
+                                        "新建笔记",
+                                        None::<fn()>,
+                                        Some(action("关闭", close_default).into_element()),
+                                    ))
+                                    .child(view().flex_1().bg(page_bg).child(
+                                        ui::native_list_with_options(
+                                            form_model,
+                                            false,
+                                            ui::NativeListOptions::default().tint_header(),
+                                            move |id, act| match (id, act) {
+                                                ("title", ListAction::Input(v)) => {
+                                                    form_model.update(|m| {
+                                                        if let Some(r) = m.row_mut("title") {
+                                                            r.value = v;
+                                                        }
+                                                    });
+                                                }
+                                                ("folder", ListAction::Open) => {
+                                                    form_model.update(|m| {
+                                                        m.opened = Some("folder".into())
+                                                    });
+                                                    picking_folder.set(true);
+                                                }
+                                                ("template", ListAction::Choose(v)) => {
+                                                    form_model.update(|m| {
+                                                        if let Some(r) = m.row_mut("template") {
+                                                            r.value = v;
+                                                        }
+                                                    });
+                                                }
+                                                ("create", ListAction::Press) => {
+                                                    let (name, dir, tpl) =
+                                                        form_model.with_untracked(|m| {
+                                                            let get = |k| {
+                                                                m.sections
+                                                                    .iter()
+                                                                    .flat_map(|s| &s.rows)
+                                                                    .find(|r| r.id == k)
+                                                                    .map(|r| r.value.clone())
+                                                                    .unwrap_or_default()
+                                                            };
+                                                            (
+                                                                get("title"),
+                                                                get("folder"),
+                                                                get("template"),
+                                                            )
+                                                        });
+                                                    summary.set(format!(
+                                                        "已创建 {name}（位置：{dir}，模板：{tpl}）"
+                                                    ));
+                                                    close_default();
+                                                }
+                                                _ => {}
+                                            },
+                                        ),
+                                    )),
+                            )
+                            .child(when(picking_folder, move || {
+                                Header::Inline
+                                    .page()
+                                    .key("demo-list-sheet-folder")
+                                    .title("选择位置")
+                                    .on_dismiss(back_folder)
+                                    .child(ui::sheet_page_back().on_back(back_folder))
+                                    .header(desktop_nav_header(
+                                        "选择位置",
+                                        Some(back_folder),
+                                        None,
+                                    ))
+                                    .child(view().flex_1().bg(page_bg).child(
+                                        ui::native_list_with_options(
+                                            folder_model,
+                                            false,
+                                            ui::NativeListOptions::default().tint_header(),
+                                            move |id, act| {
+                                                if act == ListAction::Press {
+                                                    folder_model.update(|m| {
+                                                        for row in m
+                                                            .sections
+                                                            .iter_mut()
+                                                            .flat_map(|s| &mut s.rows)
+                                                        {
+                                                            row.checked = row.id == id;
+                                                        }
+                                                    });
+                                                    form_model.update(|m| {
+                                                        if let Some(r) = m.row_mut("folder") {
+                                                            r.value = id.to_owned();
+                                                        }
+                                                    });
+                                                    back_folder();
+                                                }
+                                            },
+                                        ),
+                                    ))
+                            })),
+                    ),
+            )
+            .child(
+                ui::native_sheet()
+                    .open(custom_open)
+                    .detents(vec![SheetDetent::Medium, SheetDetent::Large])
+                    .default_detent(SheetDetent::Medium)
+                    .panel_background(|| Some(page_bg()))
+                    .on_open_change(move |v: &bool| custom_open.set(*v))
+                    .child(
+                        nsh_base::nav_stack().flex_1().child(
+                            Header::Inline
+                                .page()
+                                .key("demo-list-sheet-custom")
+                                .title("编辑属性")
+                                .header_right_items(move || {
+                                    vec![HeaderItem::new("保存").on_press(save_custom)]
+                                })
+                                .header(desktop_nav_header(
+                                    "编辑属性",
+                                    None::<fn()>,
+                                    Some(action("保存", save_custom).into_element()),
+                                ))
+                                .child(view().flex_1().bg(page_bg).child(
+                                    ui::native_list_with_options(
+                                        custom_model,
+                                        false,
+                                        ui::NativeListOptions::default().tint_header(),
+                                        move |id, act| match (id, act) {
+                                            ("tag", ListAction::Input(v)) => {
+                                                custom_model.update(|m| {
+                                                    if let Some(r) = m.row_mut("tag") {
+                                                        r.value = v;
+                                                    }
+                                                });
+                                            }
+                                            ("pin", ListAction::Switch(v)) => {
+                                                custom_model.update(|m| {
+                                                    if let Some(r) = m.row_mut("pin") {
+                                                        r.kind = ui::ListKind::Switch(v);
+                                                    }
+                                                });
+                                            }
+                                            _ => {}
+                                        },
+                                    ),
+                                )),
+                        ),
+                    ),
+            ),
+    )
+}
+
 pub fn render() -> impl IntoElement {
     ui::native_dialog_host(example)
 }
@@ -257,4 +527,5 @@ fn example() -> impl IntoElement {
         .child(adjustable(true))
         .child(nested())
         .child(stack_demo())
+        .child(list_sheet_demo())
 }

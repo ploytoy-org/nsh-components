@@ -427,6 +427,33 @@ mod gallery_tests {
     }
 
     #[test]
+    fn native_sheet_list_default_close_and_custom_right_button() {
+        let mut cfg = EngineConfig::new(nsh_testing::windowed_root::<NativeSheets>());
+        cfg.environment.os = Os::MacOs;
+        cfg.environment.idiom = Idiom::Desktop;
+        cfg.viewport = Size::new(px(520.), px(1600.));
+        let mut app = Headless::start(cfg).unwrap();
+        app.first_render().unwrap();
+
+        app.press("多档列表（默认关闭）").unwrap();
+        app.wait_for("新建笔记").unwrap();
+        app.press("位置").unwrap();
+        app.wait_for("选择位置").unwrap();
+        app.press("/工作").unwrap();
+        app.wait_for("新建笔记").unwrap();
+        app.press("创建").unwrap();
+        app.wait_for("最近结果：已创建 未命名笔记.md（位置：/工作，模板：空白笔记）")
+            .unwrap();
+
+        app.press("自定义右上角（默认按钮让位）").unwrap();
+        app.wait_for("编辑属性").unwrap();
+        app.wait_for("自定义「保存」").unwrap();
+        app.press("保存").unwrap();
+        app.wait_for("最近结果：已保存属性（标签：验收记录，置顶）")
+            .unwrap();
+    }
+
+    #[test]
     fn native_dismiss_then_reopen() {
         let mut app = mount::<NativePage>();
         app.answer_dialogs_myself();
