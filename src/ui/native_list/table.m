@@ -124,6 +124,8 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
 @property(nonatomic,assign) BOOL plain;
 @property(nonatomic,assign) BOOL hasCheckedCard;
 @property(nonatomic,copy) NSArray<NSNumber *> *itemPadding;
+@property(nonatomic,copy) NSDictionary *cardLayout;
+@property(nonatomic,strong) NSHListCell *measureCell;
 @property(nonatomic,strong) NSHListData *source;
 @property(nonatomic,strong) UIImpactFeedbackGenerator *switchFeedback;
 @property(nonatomic,copy) NSString *opened;
@@ -504,7 +506,13 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
         content.textProperties.numberOfLines = 2;
         content.secondaryTextProperties.numberOfLines = 2;
     } else {
-        cell.backgroundConfiguration = [cell defaultBackgroundConfiguration];
+        if (@available(iOS 16.0, *)) {
+            cell.backgroundConfiguration = [cell defaultBackgroundConfiguration];
+        } else {
+            cell.backgroundConfiguration = self.plain
+                ? [UIBackgroundConfiguration listPlainCellConfiguration]
+                : [UIBackgroundConfiguration listGroupedCellConfiguration];
+        }
     }
     cell.contentConfiguration = content;
     // 滚动容器已处理安全区。行跨过导航栏或底部时，不能把遮挡高度再计入自适应行高，
@@ -513,22 +521,126 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     cell.contentView.insetsLayoutMarginsFromSafeArea = NO;
     return cell;
 }
+- (CGFloat)measureCardHeight:(NSDictionary *)r width:(CGFloat)colWidth {
+    if (!self.measureCell) {
+        self.measureCell = [[NSHListCell alloc] initWithFrame:CGRectMake(0, 0, colWidth, 128)];
+    }
+    NSHListCell *cell = self.measureCell;
+    NSString *kind = r[@"kind"];
+    BOOL disabled = [r[@"disabled"] boolValue], checked = [r[@"checked"] boolValue];
+    UIListContentConfiguration *content = [UIListContentConfiguration subtitleCellConfiguration];
+    content.text = r[@"title"];
+    content.secondaryText = r[@"subtitle"];
+    content.textProperties.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
+    content.textProperties.numberOfLines = 2;
+    content.secondaryTextProperties.numberOfLines = 2;
+    content.secondaryTextProperties.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+    content.textToSecondaryTextVerticalPadding = 3.0;
+    if (self.itemPadding.count == 4) {
+        content.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(
+            [self.itemPadding[0] doubleValue],
+            [self.itemPadding[1] doubleValue],
+            [self.itemPadding[2] doubleValue],
+            [self.itemPadding[3] doubleValue]
+        );
+    } else {
+        NSDirectionalEdgeInsets margins = content.directionalLayoutMargins;
+        margins.top = MAX(margins.top, 14.0);
+        margins.bottom = MAX(margins.bottom, 14.0);
+        margins.leading = MAX(margins.leading, 16.0);
+        margins.trailing = MAX(margins.trailing, 14.0);
+        content.directionalLayoutMargins = margins;
+    }
+    if ([r[@"glyph"] isKindOfClass:NSArray.class]) {
+        UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(30, 30)];
+        content.image = [renderer imageWithActions:^(__unused UIGraphicsImageRendererContext *context) {}];
+    } else if ([r[@"symbol"] length]) {
+        content.image = [UIImage systemImageNamed:r[@"symbol"]];
+    }
+    NSMutableArray *accessories = [NSMutableArray array];
+    if ([kind isEqual:@"open"]) {
+        [accessories addObject:[UICellAccessoryDisclosureIndicator new]];
+    } else if ([kind isEqual:@"select"] && !disabled && [r[@"selectable"] boolValue]) {
+        [accessories addObject:[UICellAccessoryMultiselect new]];
+    } else if (checked && [kind isEqual:@"press"]) {
+        [accessories addObject:[UICellAccessoryCheckmark new]];
+    }
+    cell.accessories = accessories;
+    cell.contentConfiguration = content;
+    cell.insetsLayoutMarginsFromSafeArea = NO;
+    cell.contentView.insetsLayoutMarginsFromSafeArea = NO;
+    cell.bounds = CGRectMake(0, 0, colWidth, 128);
+    [cell setNeedsLayout];
+    [cell layoutIfNeeded];
+    CGSize target = CGSizeMake(colWidth, UILayoutFittingCompressedSize.height);
+    CGSize fit = [cell systemLayoutSizeFittingSize:target
+                     withHorizontalFittingPriority:UILayoutPriorityRequired
+                           verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
+    return MAX(ceil(fit.height), 64.0);
+}
 - (void)loadView {
     __weak typeof(self) weak = self;
     UICollectionViewCompositionalLayout *layout = [[UICollectionViewCompositionalLayout alloc]
         initWithSectionProvider:^NSCollectionLayoutSection *(NSInteger index, id<NSCollectionLayoutEnvironment> environment) {
             NSDictionary *group = [weak.source groupAtIndex:index];
             if (weak.cards) {
+                NSDictionary *cfg = [weak.cardLayout isKindOfClass:NSDictionary.class] ? weak.cardLayout : nil;
+                CGFloat minW = cfg[@"minWidth"] ? MAX(1.0, [cfg[@"minWidth"] doubleValue]) : 164.0;
+                NSInteger maxCols = cfg[@"maxColumns"] ? MAX(1, [cfg[@"maxColumns"] integerValue]) : 4;
+                CGFloat spacing = cfg[@"spacing"] ? MAX(0.0, [cfg[@"spacing"] doubleValue]) : 12.0;
+                NSString *heightMode = [cfg[@"height"] isKindOfClass:NSString.class] ? cfg[@"height"] : @"equalRow";
+
                 CGFloat width = environment.container.effectiveContentSize.width;
-                NSInteger columns = UIContentSizeCategoryIsAccessibilityCategory(environment.traitCollection.preferredContentSizeCategory) ? 1 : MAX(1, MIN(4, floor((width - 20) / 176)));
+                CGFloat avail = MAX(1.0, width - 32.0 + spacing);
+                CGFloat step = MAX(1.0, minW + spacing);
+                NSInteger columns = UIContentSizeCategoryIsAccessibilityCategory(environment.traitCollection.preferredContentSizeCategory)
+                    ? 1
+                    : MAX(1, MIN(maxCols, (NSInteger)floor(avail / step)));
+                CGFloat colWidth = MAX(44.0, (width - 32.0 - (columns - 1) * spacing) / columns);
                 NSCollectionLayoutDimension *full = [NSCollectionLayoutDimension fractionalWidthDimension:1];
-                NSCollectionLayoutSize *size = [NSCollectionLayoutSize sizeWithWidthDimension:full heightDimension:[NSCollectionLayoutDimension estimatedDimension:128]];
-                NSCollectionLayoutItem *item = [NSCollectionLayoutItem itemWithLayoutSize:size];
-                NSCollectionLayoutGroup *line = [NSCollectionLayoutGroup horizontalGroupWithLayoutSize:size subitem:item count:columns];
-                line.interItemSpacing = [NSCollectionLayoutSpacing fixedSpacing:12];
-                NSCollectionLayoutSection *cards = [NSCollectionLayoutSection sectionWithGroup:line];
-                cards.contentInsets = NSDirectionalEdgeInsetsMake(12,16,12,16);
-                cards.interGroupSpacing = 12;
+
+                NSCollectionLayoutSection *cards = nil;
+                NSArray *sectionRows = [group[@"rows"] isKindOfClass:NSArray.class] ? group[@"rows"] : @[];
+                if ([heightMode isEqual:@"intrinsic"] || sectionRows.count == 0) {
+                    NSCollectionLayoutSize *size = [NSCollectionLayoutSize sizeWithWidthDimension:full heightDimension:[NSCollectionLayoutDimension estimatedDimension:128]];
+                    NSCollectionLayoutItem *item = [NSCollectionLayoutItem itemWithLayoutSize:size];
+                    NSCollectionLayoutGroup *line = [NSCollectionLayoutGroup horizontalGroupWithLayoutSize:size subitem:item count:columns];
+                    line.interItemSpacing = [NSCollectionLayoutSpacing fixedSpacing:spacing];
+                    cards = [NSCollectionLayoutSection sectionWithGroup:line];
+                    cards.interGroupSpacing = spacing;
+                } else if ([heightMode isEqual:@"uniform"]) {
+                    CGFloat maxH = 64.0;
+                    for (NSDictionary *r in weak.source.rows.allValues) {
+                        maxH = MAX(maxH, [weak measureCardHeight:r width:colWidth]);
+                    }
+                    NSCollectionLayoutItem *item = [NSCollectionLayoutItem itemWithLayoutSize:[NSCollectionLayoutSize sizeWithWidthDimension:full heightDimension:[NSCollectionLayoutDimension fractionalHeightDimension:1.0]]];
+                    NSCollectionLayoutGroup *line = [NSCollectionLayoutGroup horizontalGroupWithLayoutSize:[NSCollectionLayoutSize sizeWithWidthDimension:full heightDimension:[NSCollectionLayoutDimension absoluteDimension:maxH]] subitem:item count:columns];
+                    line.interItemSpacing = [NSCollectionLayoutSpacing fixedSpacing:spacing];
+                    cards = [NSCollectionLayoutSection sectionWithGroup:line];
+                    cards.interGroupSpacing = spacing;
+                } else {
+                    NSMutableArray<NSCollectionLayoutItem *> *rowGroups = [NSMutableArray array];
+                    CGFloat totalH = 0;
+                    for (NSUInteger i = 0; i < sectionRows.count; i += (NSUInteger)columns) {
+                        CGFloat rowH = 64.0;
+                        NSUInteger end = MIN(sectionRows.count, i + (NSUInteger)columns);
+                        for (NSUInteger j = i; j < end; j++) {
+                            NSDictionary *r = sectionRows[j];
+                            NSDictionary *live = weak.source.rows[r[@"id"]] ?: r;
+                            rowH = MAX(rowH, [weak measureCardHeight:live width:colWidth]);
+                        }
+                        NSCollectionLayoutItem *item = [NSCollectionLayoutItem itemWithLayoutSize:[NSCollectionLayoutSize sizeWithWidthDimension:full heightDimension:[NSCollectionLayoutDimension fractionalHeightDimension:1.0]]];
+                        NSCollectionLayoutGroup *line = [NSCollectionLayoutGroup horizontalGroupWithLayoutSize:[NSCollectionLayoutSize sizeWithWidthDimension:full heightDimension:[NSCollectionLayoutDimension absoluteDimension:rowH]] subitem:item count:columns];
+                        line.interItemSpacing = [NSCollectionLayoutSpacing fixedSpacing:spacing];
+                        [rowGroups addObject:line];
+                        totalH += rowH;
+                    }
+                    if (rowGroups.count > 1) totalH += (rowGroups.count - 1) * spacing;
+                    NSCollectionLayoutGroup *secGroup = [NSCollectionLayoutGroup verticalGroupWithLayoutSize:[NSCollectionLayoutSize sizeWithWidthDimension:full heightDimension:[NSCollectionLayoutDimension absoluteDimension:MAX(totalH, 1.0)]] subitems:rowGroups];
+                    secGroup.interItemSpacing = [NSCollectionLayoutSpacing fixedSpacing:spacing];
+                    cards = [NSCollectionLayoutSection sectionWithGroup:secGroup];
+                }
+                cards.contentInsets = NSDirectionalEdgeInsetsMake(12, 16, 12, 16);
                 if ([group[@"title"] length]) {
                     NSCollectionLayoutSize *header = [NSCollectionLayoutSize sizeWithWidthDimension:full heightDimension:[NSCollectionLayoutDimension estimatedDimension:40]];
                     cards.boundarySupplementaryItems = @[[NSCollectionLayoutBoundarySupplementaryItem boundarySupplementaryItemWithLayoutSize:header elementKind:UICollectionElementKindSectionHeader alignment:NSRectAlignmentTop]];
@@ -986,10 +1098,14 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     BOOL cards = [model[@"cards"] boolValue];
     BOOL cardsChanged = (cards != self.cards);
     self.cards = cards;
+    NSDictionary *cardLayout = [model[@"cardLayout"] isKindOfClass:NSDictionary.class] ? model[@"cardLayout"] : nil;
+    BOOL cardLayoutChanged = !(self.cardLayout == cardLayout || [self.cardLayout isEqual:cardLayout]);
+    self.cardLayout = cardLayout;
     NSArray<NSNumber *> *padding = [model[@"itemPadding"] isKindOfClass:NSArray.class] ? model[@"itemPadding"] : nil;
     BOOL paddingChanged = !(self.itemPadding == padding || [self.itemPadding isEqual:padding]);
     self.itemPadding = padding;
     BOOL editing = [model[@"editing"] boolValue];
+    BOOL editingChanged = (editing != self.collectionView.isEditing);
     if (editing != self.collectionView.isEditing) {
         [self.collectionView endEditing:YES];
         self.selectionDelta = nil;
@@ -1005,6 +1121,7 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     NSMutableArray *reload = [NSMutableArray array];
     NSMutableArray *choices = [NSMutableArray array];
     BOOL hasCheckedCard = NO;
+    BOOL checkedChanged = NO;
     for (NSDictionary *group in model[@"sections"]) {
         NSString *section = group[@"id"];
         groups[section] = group;
@@ -1050,6 +1167,7 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
                 if (choice && control) [choices addObject:key];
                 if (colorRow) [(NSHListColorAccessory *)control update:r];
                 if ([r[@"kind"] isEqual:@"press"] && !control) {
+                    if ([old[@"checked"] boolValue] != checked) checkedChanged = YES;
                     cell.accessories = checked ? @[[UICellAccessoryCheckmark new]] : @[];
                     if (self.cards) {
                         if (!editing && checked && ![old[@"checked"] boolValue]) {
@@ -1113,11 +1231,11 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
             }
         }
     }
-    if (cardsChanged) {
-        [self.collectionView.collectionViewLayout invalidateLayout];
-    }
     if (structural || cardsChanged || reload.count || snapshot.reloadedSectionIdentifiers.count)
         [self.source applySnapshot:snapshot animatingDifferences:NO];
+    if (cardsChanged || (self.cards && (cardLayoutChanged || paddingChanged || editingChanged || checkedChanged || structural || reload.count))) {
+        [self.collectionView.collectionViewLayout invalidateLayout];
+    }
     if (structural && self.watchTitle && !editing && previous.numberOfItems) [self restoreLargeTitleAtTop];
     if (editing || self.opened || (self.tapped && !NSHListCanHighlight(rows[self.tapped]))) self.tapped = nil;
     [self restore];

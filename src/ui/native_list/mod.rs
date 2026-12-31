@@ -496,6 +496,75 @@ impl RowFeedback {
 type RefreshTask = std::pin::Pin<Box<dyn Future<Output = ()>>>;
 
 /// 控件与滚动行为。默认沿用系统触摸延迟，不启用下拉刷新。
+/// 卡片网格的高度对齐模式（仅在 `ListModel.cards == true` 时生效）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ListCardHeight {
+    /// 同一行内的卡片自动等高（默认）。
+    #[default]
+    EqualRow,
+    /// 列表内所有卡片统一高度（取最高卡片高度）。
+    Uniform,
+    /// 每张卡片按各自内容高度自适应。
+    Intrinsic,
+}
+
+/// 卡片网格的自适应列宽、最大列数、间距与等高配置（仅在 `ListModel.cards == true` 时生效）。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ListCardLayout {
+    /// 单张卡片的最小宽度（默认 `164pt`）。容器宽度不足时自动减少每行列数。
+    pub min_width: Points,
+    /// 每行最多显示的卡片数量（默认 `4`；容器偏窄时仍按 `min_width` 自动回退）。
+    pub max_columns: usize,
+    /// 卡片之间的水平与垂直间距（默认 `12pt`）。
+    pub spacing: Points,
+    /// 卡片高度对齐模式（默认 `ListCardHeight::EqualRow`，同一行等高）。
+    pub height: ListCardHeight,
+}
+
+impl Default for ListCardLayout {
+    fn default() -> Self {
+        Self {
+            min_width: px(164.),
+            max_columns: 4,
+            spacing: px(12.),
+            height: ListCardHeight::EqualRow,
+        }
+    }
+}
+
+impl ListCardLayout {
+    pub fn min_width(mut self, width: Points) -> Self {
+        self.min_width = width;
+        self
+    }
+
+    pub fn max_columns(mut self, max_columns: usize) -> Self {
+        self.max_columns = max_columns.max(1);
+        self
+    }
+
+    pub fn spacing(mut self, spacing: Points) -> Self {
+        self.spacing = spacing.max(px(0.));
+        self
+    }
+
+    pub fn height(mut self, height: ListCardHeight) -> Self {
+        self.height = height;
+        self
+    }
+
+    /// 按可用容器宽度计算实际每行列数（自动在 `1..=max_columns` 间随宽度自适应）。
+    pub fn columns_for_width(self, container_width: f32) -> usize {
+        let spacing = self.spacing.0.max(0.);
+        let min_w = self.min_width.0.max(1.);
+        let avail = (container_width - 32.0 + spacing).max(1.0);
+        let step = (min_w + spacing).max(1.0);
+        (avail / step)
+            .floor()
+            .clamp(1.0, self.max_columns.max(1) as f32) as usize
+    }
+}
+
 /// 各平台是否启用 `large_title_collapsed` 滚动折叠联动。
 ///
 /// 未启用的平台会将 `large_title_collapsed` 保持为 `true`（即始终只显示图标，避免与顶栏常驻标题重复）。
@@ -570,6 +639,7 @@ pub struct NativeListOptions {
     separator_left: Option<Reactive<Points>>,
     separator_right: Option<Reactive<Points>>,
     item_padding: Option<Reactive<EdgeInsets>>,
+    card_layout: Option<Reactive<ListCardLayout>>,
     delays: Option<Reactive<bool>>,
     refresh: Option<Box<dyn Fn() -> RefreshTask>>,
     collapsed: Option<Signal<bool>>,
@@ -642,6 +712,12 @@ impl NativeListOptions {
         self
     }
 
+    /// 配置卡片网格的最小卡宽、最大列数、间距与高度对齐模式（支持响应式动态切换）。
+    pub fn card_layout(mut self, layout: impl IntoReactive<ListCardLayout>) -> Self {
+        self.card_layout = Some(layout.into_reactive());
+        self
+    }
+
     #[cfg(feature = "gallery")]
     pub(crate) fn demo_feedback(mut self, enabled: Signal<bool>) -> Self {
         self.feedback = RowFeedback(Some(enabled));
@@ -708,6 +784,7 @@ pub fn native_list_with_options(
         separator_left,
         separator_right,
         item_padding,
+        card_layout,
         delays,
         refresh,
         collapsed,
@@ -792,6 +869,7 @@ pub fn native_list_with_options(
                 tint_header,
                 leading_title,
                 item_padding,
+                card_layout,
             },
         );
     }
@@ -834,11 +912,14 @@ pub fn native_list_with_options(
         }
         list.child(basic::body(
             model,
-            native_controls.clone(),
-            separator_left.clone(),
-            separator_right.clone(),
-            item_padding.clone(),
-            feedback,
+            basic::BasicBodyOptions {
+                native_controls: native_controls.clone(),
+                separator_left: separator_left.clone(),
+                separator_right: separator_right.clone(),
+                item_padding: item_padding.clone(),
+                card_layout: card_layout.clone(),
+                feedback,
+            },
             send,
         ))
     };

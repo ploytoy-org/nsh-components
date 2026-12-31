@@ -1,16 +1,30 @@
 //! Basic 版使用 NSH Item 排版，行事件和平台配件共用受控模型。
 use super::*;
 
+pub(super) struct BasicBodyOptions {
+    pub(super) native_controls: Option<Reactive<bool>>,
+    pub(super) separator_left: Option<Reactive<Points>>,
+    pub(super) separator_right: Option<Reactive<Points>>,
+    pub(super) item_padding: Option<Reactive<EdgeInsets>>,
+    pub(super) card_layout: Option<Reactive<ListCardLayout>>,
+    pub(super) feedback: RowFeedback,
+}
+
 pub(super) fn body(
     model: Signal<ListModel>,
-    native_controls: Option<Reactive<bool>>,
-    separator_left: Option<Reactive<Points>>,
-    separator_right: Option<Reactive<Points>>,
-    item_padding: Option<Reactive<EdgeInsets>>,
-    feedback: RowFeedback,
+    options: BasicBodyOptions,
     send: impl Fn(&str, ListAction) + Copy + 'static,
 ) -> impl IntoElement {
+    let BasicBodyOptions {
+        native_controls,
+        separator_left,
+        separator_right,
+        item_padding,
+        card_layout,
+        feedback,
+    } = options;
     let grid_width = signal(390.0_f32);
+    let uniform_card_height = signal(64.0_f32);
     // 导航、编辑选中、对勾、输入、开关和取色只更新绑定，保留滚动位置、焦点和控件实例。
     let structure = computed(move || {
         let mut m = model.get();
@@ -89,21 +103,40 @@ pub(super) fn body(
             let show_icons = !s.rows.iter().all(|r| !r.symbol.is_empty())
                 || s.rows.iter().all(|r| symbol(&r.symbol).is_some());
             if m.cards {
+                let layout_src = card_layout.clone();
+                let resolved_layout = computed(move || {
+                    layout_src
+                        .as_ref()
+                        .map_or_else(ListCardLayout::default, Reactive::get)
+                });
                 let columns = computed(move || {
-                    let width = grid_width.get();
-                    ((width - 20.0) / 176.0).floor().clamp(1.0, 4.0) as usize
+                    let layout = resolved_layout.get();
+                    layout.columns_for_width(grid_width.get())
+                });
+                effect(move || {
+                    let _ = columns.get();
+                    let _ = resolved_layout.get();
+                    uniform_card_height.set(64.0);
                 });
                 let section = s.clone();
                 let list_model = m.clone();
                 let item_padding_grid = item_padding.clone();
                 let grid = dynamic(move || {
+                    let layout = resolved_layout.get();
                     let cols = columns.get().max(1);
-                    let mut container = view().gap(px(12.)).when(
+                    let spacing = layout.spacing.max(px(0.));
+                    let height_mode = layout.height;
+                    let mut container = view().gap(spacing).when(
                         section.title.is_empty() && section.header_menu.is_none(),
                         |v| v.mt_4(),
                     );
                     for chunk in section.rows.chunks(cols) {
-                        let mut line = view().flex_row().gap(px(12.));
+                        let mut line = view()
+                            .flex_row()
+                            .gap(spacing)
+                            .when(height_mode == ListCardHeight::Intrinsic, |v| {
+                                v.items_start()
+                            });
                         for r in chunk {
                             let actions = list_model.actions(&section, r);
                             let has_menu = !list_model.editing
@@ -128,6 +161,8 @@ pub(super) fn body(
                                 r,
                                 show_icons,
                                 item_padding_grid.clone(),
+                                height_mode,
+                                uniform_card_height,
                                 send,
                             );
                             if let Some(menu) = menu {
@@ -136,6 +171,9 @@ pub(super) fn body(
                                     tile = view()
                                         .flex_1()
                                         .min_w_0()
+                                        .when(height_mode != ListCardHeight::Intrinsic, |v| {
+                                            v.h_full()
+                                        })
                                         .rounded(px(20.))
                                         .overflow_hidden()
                                         .child(tile)
@@ -153,12 +191,21 @@ pub(super) fn body(
                                     tile = view()
                                         .flex_1()
                                         .min_w_0()
+                                        .when(height_mode != ListCardHeight::Intrinsic, |v| {
+                                            v.h_full()
+                                        })
                                         .child(tile)
                                         .child(menu.android_anchor(r.id.clone(), send))
                                         .into_element();
                                 }
                             }
-                            line = line.child(view().flex_1().min_w_0().child(tile));
+                            line = line.child(
+                                view()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .when(height_mode != ListCardHeight::Intrinsic, |v| v.h_full())
+                                    .child(tile),
+                            );
                         }
                         for _ in chunk.len()..cols {
                             line = line.child(view().flex_1().min_w_0());
@@ -1028,12 +1075,15 @@ fn selection(selected: Memo<bool>, square: bool) -> impl IntoElement {
         ))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn card_item(
     model: Signal<ListModel>,
     m: &ListModel,
     r: &ListRow,
     show_icons: bool,
     item_padding: Option<Reactive<EdgeInsets>>,
+    height_mode: ListCardHeight,
+    uniform_height: Signal<f32>,
     send: impl Fn(&str, ListAction) + Copy + 'static,
 ) -> AnyElement {
     let disabled = m.disabled || r.disabled || (m.editing && !r.selectable);
@@ -1072,9 +1122,17 @@ fn card_item(
         .flex_row()
         .items_center()
         .gap_3()
-        .min_h(px(80.))
+        .when(height_mode == ListCardHeight::Uniform, |v| {
+            v.min_h(move || px(uniform_height.get()))
+        })
+        .when(height_mode == ListCardHeight::EqualRow, |v| {
+            v.min_h(px(64.)).h_full()
+        })
+        .when(height_mode == ListCardHeight::Intrinsic, |v| {
+            v.min_h(px(64.))
+        })
         .when(disabled, |v| v.opacity(0.45_f32));
-    if let Some(padding) = item_padding {
+    if let Some(padding) = item_padding.clone() {
         let top = padding.clone();
         let right = padding.clone();
         let bottom = padding.clone();
@@ -1086,6 +1144,19 @@ fn card_item(
             .pl(move || left.get().left);
     } else {
         inner = inner.px_4().py(px(14.));
+    }
+    let measured_pad = item_padding;
+    if height_mode == ListCardHeight::Uniform {
+        label = label.on_layout(move |frame: &Bounds<Points>| {
+            let extra = measured_pad.as_ref().map_or(28.0, |p| {
+                let e = p.get();
+                e.top.0 + e.bottom.0
+            });
+            let needed = (frame.size.height.0 + extra).ceil().max(64.0);
+            if needed > uniform_height.get_untracked() + 0.5 {
+                uniform_height.set(needed);
+            }
+        });
     }
     if let Some(selected) = edit_selected {
         inner = inner.child(selection(selected, m.square_selection));
@@ -1126,6 +1197,7 @@ fn card_item(
     let surface = view()
         .relative()
         .w_full()
+        .when(height_mode != ListCardHeight::Intrinsic, |v| v.h_full())
         .rounded(px(20.))
         .overflow_hidden()
         .bg(|| theme().card)
@@ -1160,6 +1232,7 @@ fn card_item(
     }
     let mut btn = nsh_base::button()
         .w_full()
+        .when(height_mode != ListCardHeight::Intrinsic, |v| v.h_full())
         .rounded(px(20.))
         .hover(|v| v.bg(row_hover_bg))
         .active(|v| v.bg(row_active_bg))

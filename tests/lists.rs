@@ -998,6 +998,144 @@ mod gallery_test {
     }
 
     #[test]
+    fn card_layout_height_modes_and_responsive_columns_work() {
+        use super::{ListModel, ListRow, ListSection};
+        use nsh_components::ui::{ListCardHeight, ListCardLayout};
+
+        // 验证最小卡宽与最大列数的自适应列数计算
+        let default_layout = ListCardLayout::default();
+        assert_eq!(default_layout.columns_for_width(375.), 2);
+        assert_eq!(default_layout.columns_for_width(440.), 2);
+        assert_eq!(default_layout.columns_for_width(820.), 4);
+        let compact = ListCardLayout::default().min_width(px(118.)).max_columns(3);
+        assert_eq!(compact.columns_for_width(440.), 3);
+        assert_eq!(compact.columns_for_width(375.), 2);
+        let single = ListCardLayout::default().max_columns(1);
+        assert_eq!(single.columns_for_width(820.), 1);
+
+        #[component]
+        fn CardHeightModes() -> impl IntoElement {
+            let layout = signal(ListCardLayout::default());
+            let model = signal(
+                ListModel {
+                    cards: true,
+                    ..ListModel::default()
+                }
+                .section(
+                    ListSection::new("s", "卡片")
+                        .row(
+                            ListRow::new("a", "第一行超长标题卡片示例内容折行测试")
+                                .subtitle("第一行非常长的副标题内容，用于在双列卡片网格下撑开多行高度以便验证等高策略")
+                                .checked(true),
+                        )
+                        .row(ListRow::new("b", "短卡"))
+                        .row(ListRow::new("c", "二行左"))
+                        .row(ListRow::new("d", "二行右")),
+                ),
+            );
+            view()
+                .flex_1()
+                .child(native_list_with_options(
+                    model,
+                    true,
+                    NativeListOptions::default().card_layout(layout),
+                    |_, _| {},
+                ))
+                .child(
+                    view()
+                        .flex_row()
+                        .gap_2()
+                        .child(
+                            nsh_components::ui::button()
+                                .on_press(move |_: &_| {
+                                    layout.update(|c| c.height = ListCardHeight::Uniform)
+                                })
+                                .child("全部等高"),
+                        )
+                        .child(
+                            nsh_components::ui::button()
+                                .on_press(move |_: &_| {
+                                    layout.update(|c| c.height = ListCardHeight::Intrinsic)
+                                })
+                                .child("各自高度"),
+                        )
+                        .child(
+                            nsh_components::ui::button()
+                                .on_press(move |_: &_| layout.update(|c| c.max_columns = 1))
+                                .child("单列"),
+                        ),
+                )
+        }
+
+        let mut cfg = EngineConfig::new(nsh_testing::windowed_root::<CardHeightModes>());
+        cfg.environment.os = nsh_core::platform::Os::MacOs;
+        cfg.environment.idiom = nsh_core::platform::Idiom::Desktop;
+        cfg.viewport = nsh_core::Size::new(px(420.), px(800.));
+        let mut app = Headless::start(cfg).unwrap();
+        app.first_render().unwrap();
+
+        let card_height = |app: &Headless, label: &str| {
+            let selector = format!("label:{label}");
+            let id = app.screen().press_target(&selector).unwrap().unwrap();
+            app.screen()
+                .layout_nodes()
+                .into_iter()
+                .find(|n| n.id == id)
+                .unwrap()
+                .bounds
+                .size
+                .height
+        };
+        // 默认 EqualRow：第一行两张卡片严格等高，且高于第二行短卡
+        let h_a = card_height(&app, "第一行超长标题卡片示例内容折行测试");
+        let h_b = card_height(&app, "短卡");
+        let h_c = card_height(&app, "二行左");
+        assert!(
+            (h_a.0 - h_b.0).abs() <= 1.0,
+            "同行应等高: a={h_a:?} b={h_b:?}"
+        );
+        assert!(
+            h_a.0 > h_c.0 + 4.0,
+            "EqualRow 不应把第二行也拉高: a={h_a:?} c={h_c:?}"
+        );
+
+        // 切至 Uniform：第二行短卡与第一行长卡等高
+        app.press("text:全部等高").unwrap();
+        app.wait(std::time::Duration::from_millis(50)).unwrap();
+        let h_a_u = card_height(&app, "第一行超长标题卡片示例内容折行测试");
+        let h_c_u = card_height(&app, "二行左");
+        assert!(
+            (h_a_u.0 - h_c_u.0).abs() <= 2.0,
+            "Uniform 模式所有卡片应统一高度: a={h_a_u:?} c={h_c_u:?}"
+        );
+
+        // 切至 Intrinsic：第一行两张卡片按各自内容高度排版
+        app.press("text:各自高度").unwrap();
+        app.wait(std::time::Duration::from_millis(50)).unwrap();
+        let h_a_i = card_height(&app, "第一行超长标题卡片示例内容折行测试");
+        let h_b_i = card_height(&app, "短卡");
+        assert!(
+            h_a_i.0 > h_b_i.0 + 4.0,
+            "Intrinsic 模式应按各自内容高度排版: a={h_a_i:?} b={h_b_i:?}"
+        );
+
+        // 切至单列：第二张卡片落到第一张下方
+        app.press("text:单列").unwrap();
+        app.wait(std::time::Duration::from_millis(50)).unwrap();
+        let top_a = app
+            .screen()
+            .layout("label:第一行超长标题卡片示例内容折行测试")
+            .unwrap()
+            .unwrap()
+            .bounds;
+        let top_b = app.screen().layout("label:短卡").unwrap().unwrap().bounds;
+        assert!(
+            top_b.origin.y > top_a.origin.y + px(30.),
+            "单列模式应纵向排列: a={top_a:?} b={top_b:?}"
+        );
+    }
+
+    #[test]
     fn windows_and_linux_basic_context_menu_use_shared_menu() {
         use nsh_core::platform::{Idiom, Os};
         for os in [Os::Windows, Os::Linux] {

@@ -86,6 +86,7 @@ pub(super) struct IosTableOptions {
     pub(super) tint_header: bool,
     pub(super) leading_title: Option<String>,
     pub(super) item_padding: Option<Reactive<EdgeInsets>>,
+    pub(super) card_layout: Option<Reactive<ListCardLayout>>,
 }
 
 pub(super) fn table(
@@ -103,6 +104,7 @@ pub(super) fn table(
         tint_header,
         leading_title,
         item_padding,
+        card_layout,
     } = options;
     let revision = signal(0u32);
     let picking_color = signal(None::<(String, [f32; 4])>);
@@ -194,6 +196,14 @@ pub(super) fn table(
                 })
             })
             .collect::<Vec<_>>();
+        let card_layout_cfg = card_layout
+            .as_ref()
+            .map_or_else(ListCardLayout::default, Reactive::get);
+        let card_height_mode = match card_layout_cfg.height {
+            ListCardHeight::EqualRow => "equalRow",
+            ListCardHeight::Uniform => "uniform",
+            ListCardHeight::Intrinsic => "intrinsic",
+        };
         json!({
             "revision": revision.get(),
             "tintHeader": tint_header,
@@ -208,6 +218,12 @@ pub(super) fn table(
             "editing": m.editing,
             "clearance": m.bottom_clearance,
             "cards": m.cards,
+            "cardLayout": {
+                "minWidth": card_layout_cfg.min_width.0.max(1.),
+                "maxColumns": card_layout_cfg.max_columns.max(1),
+                "spacing": card_layout_cfg.spacing.0.max(0.),
+                "height": card_height_mode,
+            },
             "itemPadding": item_padding.as_ref().map(|p| {
                 let e = p.get();
                 json!([e.top.0, e.left.0, e.bottom.0, e.right.0])
