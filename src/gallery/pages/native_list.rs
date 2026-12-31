@@ -852,10 +852,12 @@ fn cards_demo_page(
                     move || {
                         ui::button()
                             .variant(ui::ButtonVariant::Ghost)
-                            .size(ui::Size::Sm)
+                            .size(ui::Size::Md)
                             .on_press(move |_: &_| toggle_mode())
                             .child(
                                 text(move || if cards_mode.get() { "列表" } else { "卡片" })
+                                    .text_size(px(16.))
+                                    .font_weight(FontWeight::MEDIUM)
                                     .text_color(|| theme().primary),
                             )
                     },
@@ -863,10 +865,12 @@ fn cards_demo_page(
                 .child(
                     ui::button()
                         .variant(ui::ButtonVariant::Ghost)
-                        .size(ui::Size::Sm)
+                        .size(ui::Size::Md)
                         .on_press(move |_: &_| toggle_edit())
                         .child(
                             text(move || if editing.get() { "完成" } else { "编辑" })
+                                .text_size(px(16.))
+                                .font_weight(FontWeight::MEDIUM)
                                 .text_color(|| theme().primary),
                         ),
                 ),
@@ -1193,9 +1197,14 @@ fn large_title_demo_page(
         .header_right(
             ui::button()
                 .variant(ui::ButtonVariant::Ghost)
-                .size(ui::Size::Sm)
+                .size(ui::Size::Md)
                 .on_press(move |_: &_| close())
-                .child(text("返回").text_color(|| theme().primary)),
+                .child(
+                    text("返回")
+                        .text_size(px(16.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(|| theme().primary),
+                ),
         )
         .header(desktop_nav_header(
             workspace.get_untracked(),

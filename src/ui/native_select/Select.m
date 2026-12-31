@@ -425,6 +425,7 @@ void nsh_select_update(NSHCSelect *button, NSString *json) {
         [children addObject:action];
     }
     if (children.count) [groups addObject:[UIMenu menuWithTitle:group image:nil identifier:nil options:UIMenuOptionsDisplayInline children:children]];
+    if (@available(iOS 16.0, *)) button.preferredMenuElementOrder = UIContextMenuConfigurationElementOrderFixed;
     button.menu = [UIMenu menuWithChildren:groups];
 }
 // Basic 列表先区分长按和轻点，再使用当前窗口中的原生锚点展开菜单。

@@ -294,6 +294,7 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     button.configuration = config;
     [self.selectTriggers addObject:button];
     button.showsMenuAsPrimaryAction = YES;
+    if (@available(iOS 16.0, *)) button.preferredMenuElementOrder = UIContextMenuConfigurationElementOrderFixed;
     button.enabled = ![menu[@"disabled"] boolValue];
     button.accessibilityValue = menu[@"selected"];
     button.menu = [self menu:menu[@"items"] key:group[@"id"] kind:@"headerMenu"];
@@ -410,6 +411,7 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
             trigger.onOpen = ^{ [weak send:key kind:@"activate" value:@YES]; };
             trigger.hasRowMenu = [r[@"menu"] count] > 0;
             trigger.menu = [self menu:r[@"options"] key:key kind:kind];
+            if (@available(iOS 16.0, *)) trigger.preferredMenuElementOrder = UIContextMenuConfigurationElementOrderFixed;
             trigger.showsMenuAsPrimaryAction = YES;
             button = trigger;
         }
@@ -477,6 +479,7 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
         more.bounds = CGRectMake(0,0,44,44);
         more.enabled = !disabled && [trailing[1] count] > 0;
         more.menu = [self menu:trailing[1] key:key kind:@"dropdown"];
+        if (@available(iOS 16.0, *)) more.preferredMenuElementOrder = UIContextMenuConfigurationElementOrderFixed;
         more.showsMenuAsPrimaryAction = YES;
         cell.accessoryView = more;
     } else if (checked && [kind isEqual:@"press"]) {

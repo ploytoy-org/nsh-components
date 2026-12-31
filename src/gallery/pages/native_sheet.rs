@@ -371,15 +371,6 @@ fn list_sheet_demo() -> impl IntoElement {
                                     .page()
                                     .key("demo-list-sheet-root")
                                     .title("新建笔记")
-                                    .when(cfg!(target_os = "android"), |page| {
-                                        page.header_right(
-                                            ui::button()
-                                                .variant(ui::ButtonVariant::Ghost)
-                                                .size(ui::Size::Sm)
-                                                .on_press(move |_: &_| close_default())
-                                                .child(text("关闭").text_color(|| theme().primary)),
-                                        )
-                                    })
                                     .header(desktop_nav_header(
                                         "新建笔记",
                                         None::<fn()>,
@@ -502,9 +493,14 @@ fn list_sheet_demo() -> impl IntoElement {
                                 .header_right(
                                     ui::button()
                                         .variant(ui::ButtonVariant::Ghost)
-                                        .size(ui::Size::Sm)
+                                        .size(ui::Size::Md)
                                         .on_press(move |_: &_| save_custom())
-                                        .child(text("保存").text_color(|| theme().primary)),
+                                        .child(
+                                            text("保存")
+                                                .text_size(px(16.))
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(|| theme().primary),
+                                        ),
                                 )
                                 .header(desktop_nav_header(
                                     "编辑属性",
