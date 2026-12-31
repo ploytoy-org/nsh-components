@@ -258,7 +258,24 @@ impl SearchBar {
 }
 
 fn ios26_unfocused_fill() -> Hsla {
-    color(AdaptiveColor::new(rgb(0xededf0), rgb(0x1f1f22)))
+    // 严格对标 Apple UIKit `tertiarySystemFill`（浅色 rgba(118,118,128,0.12) / 深色 rgba(118,118,128,0.24)）：
+    // 在纯白底（#ffffff）上自然呈 #eeeef0，在分组灰底（#f2f2f7）上自然呈 #e3e3e8，无论哪种背景都有清晰对比度。
+    let dark = nsh_core::element::dark();
+    if dark {
+        color(rgb(0x767680)).opacity(0.24)
+    } else {
+        color(rgb(0x767680)).opacity(0.12)
+    }
+}
+
+fn ios26_placeholder_color() -> Hsla {
+    // 对标 Apple UIKit `secondaryLabel`（浅色 rgba(60,60,67,0.6) / 深色 rgba(235,235,245,0.6)），提升浅灰底上的可读性。
+    let dark = nsh_core::element::dark();
+    if dark {
+        color(rgb(0xebebf5)).opacity(0.6)
+    } else {
+        color(rgb(0x3c3c43)).opacity(0.6)
+    }
 }
 
 fn cancel_pill_surface(use_glass: bool, ios26: bool) -> View {
@@ -418,6 +435,7 @@ impl IntoElement for SearchBar {
             .h(input_height)
             .text_size(text_size)
             .text_color(|| theme().foreground)
+            .when(ios26, |el| el.placeholder_color(ios26_placeholder_color))
             .placeholder(placeholder.to_string())
             .label(placeholder)
             .return_key_type(ReturnKeyType::Search)
@@ -568,8 +586,6 @@ impl IntoElement for SearchBar {
                         .inset_0()
                         .rounded_full()
                         .bg(ios26_unfocused_fill)
-                        .border_1()
-                        .border_color(|| theme().border.opacity(0.25))
                         .pointer_events(PointerEvents::None)
                         .bind_opacity(&focus_anim.interpolate(&[0.0, 1.0], &[1.0, 0.0])),
                 )
@@ -597,8 +613,6 @@ impl IntoElement for SearchBar {
                 .right(px(0.))
                 .rounded_full()
                 .bg(ios26_unfocused_fill)
-                .border_1()
-                .border_color(|| theme().border.opacity(0.35))
                 .pointer_events(PointerEvents::None)
         } else {
             view()
