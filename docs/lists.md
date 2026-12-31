@@ -25,7 +25,7 @@ fn settings() -> impl IntoElement {
 - `ListRow::new("save", "保存设置").button()` 使用主题色居中文字，`.button_leading()` 靠起始侧。两者都是 Action 行，点击发送 Press，禁用时不触发。默认不参与编辑多选，可在按钮方法后调用 `.selectable(true)`。对齐方式由 `ListButtonAlignment` 表示。
 - `ListRow::new("query", "搜索笔记").search(&query)` 在 iOS 原生列表使用 UISearchTextField，标题用作占位符和辅助功能标签。Basic 回退单行输入。按稳定 ID 处理 Input 事件，更新该行的 value。直接构造 ListRow 时可用 `..Default::default()` 补齐 search 和 button_alignment。
 - 全页主列表可通过 `native_list_with_options` 传入 `NativeListOptions::default().large_title_collapsed(collapsed).tint_header()`。在 iOS 上，`collapsed` 是初值为 false 的 `Signal<bool>`，可据此隐藏折叠时的快捷操作。`tint_header()` 让 iOS 26 导航页两侧按钮与组件创建的系统返回项跟随主题色。旧版 iOS 仍使用导航栏本身的 tint。嵌入式列表默认不改导航项。
-- 若只需收起左侧菜单文字，给全页主列表设置 `NativeListOptions::default().collapsing_leading_title(name.clone()).tint_header()`，并持续提供同名的 `HeaderItem::symbol_title(icon, name).menu(menu)`。iOS 根据导航栏实际收缩量切换，原位调整按钮宽度，保留图标、菜单和辅助功能标签。启用「减弱动态效果」时跳过自定义过渡。其他平台忽略该选项。
+- 若只需收起左侧菜单文字，给全页主列表设置 `NativeListOptions::default().collapsing_leading_title(name.clone()).tint_header()`，并持续提供同名的 `HeaderItem::symbol_title(icon, name).menu(menu)`。iOS 根据导航栏实际收缩量切换。iOS 26 及以上用系统导航项动画在图文菜单与图标菜单之间过渡，旧系统原位调整按钮宽度。两条路径均保留菜单和辅助功能标签，启用「减弱动态效果」时直接切换。其他平台忽略该选项。
 - iOS 普通列表的跨行拖选、折返和边缘滚动由 UIKit 处理。以系统实际选中的行为准，抬手时不再按起点和终点推算选区。卡片保持系统点选。同一轮的变更按稳定行 ID 合并，宿主在一次响应式批处理中逐行接收 Select 并更新 selected。
 
 ## Gallery 操作入口
@@ -149,4 +149,4 @@ Basic 在普通模式下确认轻点后，行背景保持高亮 65 毫秒，再�
 设备验收仍需检查侧滑取消后再次返回、Sheet 内推入、键盘与滚动、重复挂载、系统字体、暗色及控件复用。示例覆盖颜色面板、主题菜单、操作菜单和滚轮选择。Basic 列表按普通分组布局渲染，适用于设置页。
 
 
-验收大标题菜单时，先在顶部小幅往返，图文按钮应保持完整。再慢速折叠、回顶、快速折返，逐帧确认按钮宽度和文字在两个方向都有过渡。停在列表中部进出编辑，检查左侧只保留图标，菜单仍可打开。切换数据源回到顶部后，检查名称与当前页面一致。
+验收大标题菜单时，先在顶部小幅往返，图文按钮应保持完整。再慢速折叠、回顶、快速折返，逐帧确认按钮宽度和文字在两个方向都有过渡。停在列表中部进出编辑，检查左侧只保留图标，菜单仍可打开。切换数据源回到顶部后，检查名称与当前页面一致。再从顶部和折叠位置分别进入详情页，更新列表并返回，首次折叠和回顶都应与大标题同步。额外验证宿主在折叠期间重新绑定完整图文项，继续滚动时应恢复图标，点击能打开最新菜单，其他左侧项仍在。

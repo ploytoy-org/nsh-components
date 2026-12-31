@@ -520,7 +520,7 @@ impl NativeListOptions {
         self
     }
 
-    /// iOS 大标题折叠时收起左侧图文菜单的文字，保留原按钮和菜单。
+    /// iOS 大标题折叠时收起左侧图文菜单的文字，保留图标和菜单。
     /// 传入与 HeaderItem::symbol_title 一致的标题，其他平台保持原样。
     pub fn collapsing_leading_title(mut self, title: impl Into<String>) -> Self {
         self.leading_title = Some(title.into());
