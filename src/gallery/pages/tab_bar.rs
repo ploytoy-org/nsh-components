@@ -63,10 +63,10 @@ pub fn render() -> impl IntoElement {
     let hide_labels = signal(false);
     let hidden = signal(false);
     let fallback_mode = signal(!ui::uses_native_tab_bar());
-    // 默认开启滚动自动隐藏顶栏。
+    // 默认开启滚动自动隐藏顶栏与同步隐藏状态栏。
     let auto_hide_enabled = signal(true);
     let hide_mode = signal(AutoHideMode::RevealOnScrollUp);
-    let sync_status_bar = signal(false);
+    let sync_status_bar = signal(true);
     let header_state = use_context::<GalleryHeaderState>().unwrap_or_else(|| GalleryHeaderState {
         hidden: signal(false),
         status_bar_hidden: signal(false),

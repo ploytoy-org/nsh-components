@@ -153,6 +153,10 @@ fn search_bar_modes_filtering_and_toolbar_pages_work() {
         .unwrap();
     search.wait_for("text:Android 适配清单.md").unwrap();
     assert!(!search.screen().shows("架构设计.md"));
+    search.press("text:顶部折叠").unwrap();
+    search
+        .wait_for("label:顶部折叠搜索（聚焦自动悬浮）…")
+        .unwrap();
     search.press("text:顶部悬浮").unwrap();
     search.wait_for("label:顶部悬浮搜索…").unwrap();
     search.press("text:底部悬浮").unwrap();
@@ -169,8 +173,9 @@ fn search_bar_modes_filtering_and_toolbar_pages_work() {
 
     let mut tab_bar = render::<TabBarPage>();
     tab_bar.wait_for("text:滚动隐藏顶栏：开").unwrap();
-    tab_bar.press("text:同步隐藏状态栏：关").unwrap();
     tab_bar.wait_for("text:同步隐藏状态栏：开").unwrap();
+    tab_bar.press("text:同步隐藏状态栏：开").unwrap();
+    tab_bar.wait_for("text:同步隐藏状态栏：关").unwrap();
     tab_bar.press("text:回顶显示").unwrap();
     tab_bar
         .wait_for("text:底栏：胶囊回退 · 隐藏模式：回顶显示")

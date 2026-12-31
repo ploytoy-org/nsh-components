@@ -1,5 +1,5 @@
 //! SearchField 与 SearchBar 示例页面：
-//! - 展示对标 VidHub 的 `ui::search_bar` 三种摆放形态（内联 / 顶部悬浮 / 底部悬浮键盘避让）；
+//! - 展示对标 iOS 原生搜索交互的 `ui::search_bar` 四种摆放形态（内联 / 顶部折叠 / 顶部悬浮 / 底部悬浮键盘避让）；
 //! - 保留基础 `ui::search_field`（`nsh-ui::InputGroup` 预设）对照演示。
 
 use crate::gallery::{note, page_bg, section, section_desc};
@@ -16,6 +16,21 @@ const SAMPLE_NOTES: &[(&str, &str)] = &[
     ("搜索与替换方案.md", "正则匹配、大小写与批量替换确认"),
     ("周报模板.md", "本周进展、下周计划与阻塞项"),
     ("工作区同步说明.md", "本地托管目录、外部目录与扫描登记"),
+    (
+        "编辑器渲染管线.md",
+        "Markdown 语法高亮、图片预览与选区工具栏",
+    ),
+    ("快捷指令与菜单栏.md", "桌面端 MenuBar 与全局快捷键映射"),
+    (
+        "主题色与圆角规范.md",
+        "Accent 语义色、暗色画布对比度与无障碍",
+    ),
+    ("历史快照与回滚.md", "增量快照存储、冲突检测与恢复流程"),
+    (
+        "多端构建脚本手册.md",
+        "macOS / Windows / Linux / iOS / Android 打包",
+    ),
+    ("性能压测报告.md", "万篇笔记检索延迟与首屏启动耗时"),
 ];
 
 pub fn render() -> impl IntoElement {
@@ -28,6 +43,12 @@ pub fn render() -> impl IntoElement {
     let submitted = signal("尚未提交".to_owned());
     let cancel_count = signal(0u32);
     let clear_count = signal(0u32);
+    let collapsible = ui::collapsible_search_scroll();
+    let top_spacer = collapsible.top_spacer();
+    let collapsible_effect = collapsible.clone();
+    effect(move || {
+        collapsible_effect.set_active(mode.get().as_ref() == "collapsible");
+    });
 
     let filter_cards = dynamic(move || {
         let kw = query.get().trim().to_lowercase();
@@ -72,24 +93,20 @@ pub fn render() -> impl IntoElement {
         .flex_1()
         .bg(page_bg)
         .child(
-            ui::page_scroll(scroll()).flex_1().child(
+            collapsible.bind_scroll(ui::page_scroll(scroll())).flex_1().child(
                 view()
                     .p_4()
-                    .when(true, |v| {
-                        v.pt(move || {
-                            if mode.get().as_ref() == "top" {
-                                px(72.)
-                            } else {
-                                px(16.)
-                            }
-                        })
+                    .pt(move || match mode.get().as_ref() {
+                        "top" => px(72.),
+                        "collapsible" => top_spacer + px(12.),
+                        _ => px(16.),
                     })
                     .pb(px(120.))
                     .gap_4()
                     .child(
                         section_desc(
                             "SearchBar 摆放模式",
-                            "对标 VidHub 的圆角胶囊搜索栏：聚焦时右侧平滑出现独立圆形 × 收起按钮，iOS 26+ 自动启用液态玻璃，其他平台回退为圆角卡片表面。",
+                            "对标 iOS 原生搜索交互的圆角胶囊搜索栏：支持内联、顶部折叠（上滑等比收窄隐藏、半程吸附、下拉不动、聚焦变悬浮穿透滚动）、顶部悬浮与底部悬浮四种形态。",
                         )
                         .child(
                             ui::card_content()
@@ -103,6 +120,11 @@ pub fn render() -> impl IntoElement {
                                                 .size(ui::Size::Sm)
                                                 .accessibility_label("搜索栏位置")
                                                 .child(ui::tabs_trigger().value("inline").child("内联"))
+                                                .child(
+                                                    ui::tabs_trigger()
+                                                        .value("collapsible")
+                                                        .child("顶部折叠"),
+                                                )
                                                 .child(
                                                     ui::tabs_trigger()
                                                         .value("top")
@@ -186,6 +208,20 @@ pub fn render() -> impl IntoElement {
                     ),
             ),
         )
+        .child(when(
+            move || mode.get().as_ref() == "collapsible",
+            {
+                let collapsible = collapsible.clone();
+                move || {
+                    ui::search_bar(query, "顶部折叠搜索（聚焦自动悬浮）…")
+                        .collapsible_scroll(collapsible.clone())
+                        .show_cancel_on_focus(show_cancel_on_focus)
+                        .on_submit(move |v| submitted.set(v))
+                        .on_clear(move || clear_count.update(|n| *n += 1))
+                        .on_cancel(move || cancel_count.update(|n| *n += 1))
+                }
+            },
+        ))
         .child(when(
             move || mode.get().as_ref() == "top",
             move || {

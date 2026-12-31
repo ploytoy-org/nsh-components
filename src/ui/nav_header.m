@@ -182,15 +182,36 @@ void NSHNavHeaderAnchorDetach(UIView *view) {
     [anchor stopObserving];
 }
 
+static void *NSHNavHeaderVisibilityKVO = &NSHNavHeaderVisibilityKVO;
+
 @interface NSHNavHeaderVisibilityView : UIView
 @property(nonatomic, assign) BOOL headerHidden;
 @property(nonatomic, assign) BOOL detached;
+@property(nonatomic, assign) BOOL syncing;
 @property(nonatomic, weak) UINavigationBar *appliedBar;
+@property(nonatomic, weak) UINavigationBar *observedBar;
 @end
 
 @implementation NSHNavHeaderVisibilityView
 - (void)dealloc {
     [self restoreBar];
+}
+
+- (void)stopObserving {
+    UINavigationBar *bar = self.observedBar;
+    if (!bar) return;
+    @try {
+        [bar removeObserver:self forKeyPath:@"alpha" context:NSHNavHeaderVisibilityKVO];
+    } @catch (__unused NSException *e) {}
+    self.observedBar = nil;
+}
+
+- (void)observeBar:(UINavigationBar *)bar {
+    if (bar == self.observedBar) return;
+    [self stopObserving];
+    if (!bar) return;
+    self.observedBar = bar;
+    [bar addObserver:self forKeyPath:@"alpha" options:0 context:NSHNavHeaderVisibilityKVO];
 }
 
 - (UIViewController *)navigationContentController {
@@ -208,9 +229,11 @@ void NSHNavHeaderAnchorDetach(UIView *view) {
 }
 
 - (void)restoreBar {
+    [self stopObserving];
     UINavigationBar *bar = self.appliedBar;
     if (!bar) return;
     self.appliedBar = nil;
+    self.syncing = YES;
     bar.userInteractionEnabled = YES;
     if (bar.alpha < 0.999) {
         [UIView animateWithDuration:0.18
@@ -219,6 +242,7 @@ void NSHNavHeaderAnchorDetach(UIView *view) {
                          animations:^{ bar.alpha = 1.0; }
                          completion:nil];
     }
+    self.syncing = NO;
 }
 
 - (void)applyAnimated:(BOOL)animated {
@@ -227,10 +251,12 @@ void NSHNavHeaderAnchorDetach(UIView *view) {
     UINavigationBar *bar = page.navigationController.navigationBar;
     if (!bar) return;
     if (self.headerHidden && bar.topItem != page.navigationItem) return;
+    [self observeBar:bar];
     self.appliedBar = bar;
     CGFloat targetAlpha = self.headerHidden ? 0.0 : 1.0;
+    self.syncing = YES;
     bar.userInteractionEnabled = !self.headerHidden;
-    if (animated) {
+    if (animated && fabs(bar.alpha - targetAlpha) > 0.01) {
         [UIView animateWithDuration:0.22
                               delay:0
                             options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionCurveEaseInOut
@@ -238,6 +264,28 @@ void NSHNavHeaderAnchorDetach(UIView *view) {
                          completion:nil];
     } else {
         bar.alpha = targetAlpha;
+    }
+    self.syncing = NO;
+}
+
+- (void)observeValueForKeyPath:(NSString *)keyPath
+                      ofObject:(id)object
+                        change:(NSDictionary<NSKeyValueChangeKey, id> *)change
+                       context:(void *)context {
+    if (context != NSHNavHeaderVisibilityKVO) {
+        [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+        return;
+    }
+    if (self.syncing || self.detached || !self.window || !self.headerHidden) return;
+    // 状态栏隐藏触发 setNeedsStatusBarAppearanceUpdate 后，UIKit 会重新布局导航栏并重置 bar.alpha = 1。
+    // 监听 alpha 变化并立即回压为 0，确保顶栏与状态栏始终同步保持隐藏。
+    UIViewController *page = [self navigationContentController];
+    UINavigationBar *bar = page.navigationController.navigationBar;
+    if (bar && bar == object && bar.topItem == page.navigationItem && bar.alpha > 0.01) {
+        self.syncing = YES;
+        bar.alpha = 0.0;
+        bar.userInteractionEnabled = NO;
+        self.syncing = NO;
     }
 }
 
@@ -248,6 +296,13 @@ void NSHNavHeaderAnchorDetach(UIView *view) {
         return;
     }
     [self applyAnimated:NO];
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    if (!self.detached && self.window && self.headerHidden) {
+        [self applyAnimated:NO];
+    }
 }
 @end
 
@@ -260,9 +315,13 @@ UIView *NSHNavHeaderVisibilityAnchor(void) {
 void NSHNavHeaderVisibilityUpdate(UIView *view, BOOL hidden) {
     if (![view isKindOfClass:NSHNavHeaderVisibilityView.class]) return;
     NSHNavHeaderVisibilityView *anchor = (NSHNavHeaderVisibilityView *)view;
-    if (anchor.headerHidden == hidden && anchor.appliedBar != nil) return;
     anchor.headerHidden = hidden;
     [anchor applyAnimated:YES];
+    // 与同一批次内的 statusBar 更新错开一帧再兜底同步一次，避免被 UIKit 状态栏动画覆盖。
+    __weak NSHNavHeaderVisibilityView *weak = anchor;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [weak applyAnimated:YES];
+    });
 }
 
 void NSHNavHeaderVisibilityDetach(UIView *view) {

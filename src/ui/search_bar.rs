@@ -1,11 +1,15 @@
 //! 跨平台搜索栏组件（`SearchBar`）：
-//! - 对标 VidHub / iOS 26 搜索交互：圆角胶囊搜索框（前置放大镜 + 占位符 + 实心圆底白叉内联清除按钮），
+//! - 对标 iOS 原生搜索栏交互：圆角胶囊搜索框（前置放大镜 + 占位符 + 实心圆底白叉内联清除按钮），
 //!   聚焦时右侧平滑出现独立圆形 `×` 收起按钮（可通过 [`SearchBar::show_cancel_on_focus`] 关闭；只挂载右侧按钮，不重建输入框）；
-//! - 支持三种定位模式（[`SearchBarPlacement`]）：
+//! - 支持四种定位模式（[`SearchBarPlacement`]）：
 //!   - `Inline`：常规流内联搜索栏（iOS 26+ 未聚焦采用柔和中性胶囊表面，聚焦时通过双层背景交叉淡入为液态玻璃材质，不重建输入框）；
+//!   - `HeaderCollapsible`：顶部可折叠搜索栏（对标 iOS 原生顶部搜索栏）—— 初始贴合在顶栏下方且下拉过量拖拽时固定不动，
+//!     上滑时按剩余滚动空间等比压缩胶囊真实高度（全程保持不透明与标准半圆端盖、不产生 Y 轴矩阵压扁变形、不顶入标题栏；
+//!     开始压缩时文字与图标即迅速渐隐、半程松手自动吸附），聚焦后自动锁定为顶部悬浮液态玻璃形态，下方页面可自由穿透滚动；
 //!   - `FloatingTop`：顶部悬浮玻璃胶囊，自动避让 `cx.insets().top`；
 //!   - `FloatingBottom`：底部悬浮玻璃胶囊，基于 [`ui::keyboard_avoiding_bar`] 自动跟随键盘与安全区升降；
-//! - 内联清除按钮采用非聚焦触控目标，避免点击时抢占输入框焦点或先收起键盘。
+//! - 内联清除按钮采用非聚焦触控目标，避免点击时抢占输入框焦点或先收起键盘；
+//! - 搜索图标（支持按内联/悬浮分别覆盖）、内联清除按钮与右侧收起图标均支持外部单独覆盖配色。
 
 use crate::{
     theme::theme,
@@ -23,10 +27,105 @@ pub enum SearchBarPlacement {
     /// 常规文档流内联（默认，适合页面顶部或列表上方）。
     #[default]
     Inline,
+    /// 顶部可折叠搜索栏（需搭配 [`CollapsibleSearchScroll`] 绑定页面顶层 `Scroll`）：
+    /// 未聚焦时贴合顶部并随上滑等比收窄胶囊高度至消失（下拉过量拖拽不动，半程松手自动吸附），
+    /// 聚焦后自动锁定为顶部悬浮态，允许下方页面自由穿透滚动。
+    HeaderCollapsible,
     /// 顶部悬浮，自动避让顶部导航栏/安全区 `cx.insets().top`。
     FloatingTop,
     /// 底部悬浮，自动跟随原生键盘动画并避让底部安全区。
     FloatingBottom,
+}
+
+/// 顶部可折叠搜索栏（[`SearchBarPlacement::HeaderCollapsible`]）的滚动联动控制器。
+///
+/// 使用方式：
+/// 1. 在页面中创建 `let collapsible = ui::collapsible_search_scroll();`；
+/// 2. 将页面主 `Scroll` 传入 `collapsible.bind_scroll(scroll)`，并在滚动内容顶部预留 `collapsible.top_spacer()`；
+/// 3. 在页面顶层覆盖挂载 `ui::search_bar(query, placeholder).collapsible_scroll(collapsible)`。
+#[derive(Clone)]
+pub struct CollapsibleSearchScroll {
+    scroll_y: AnimatedValue,
+    scroll_ref: ElementRef,
+    focused: Signal<bool>,
+    clamped_scroll: Signal<f32>,
+    collapsed_hit: Signal<bool>,
+    active: Signal<bool>,
+    last_y: Stored<f32>,
+}
+
+/// 创建顶部可折叠搜索栏的滚动联动控制器。
+pub fn collapsible_search_scroll() -> CollapsibleSearchScroll {
+    CollapsibleSearchScroll {
+        scroll_y: animated_value(0.0_f32),
+        scroll_ref: element_ref(),
+        focused: signal(false),
+        clamped_scroll: signal(0.0_f32),
+        collapsed_hit: signal(false),
+        active: signal(true),
+        last_y: stored(0.0_f32),
+    }
+}
+
+impl CollapsibleSearchScroll {
+    /// 搜索栏完全压缩消失所需的上滑距离（与搜索胶囊自身高度 1:1 对应，挤压速度跟随手指拖动）。
+    pub const COLLAPSE_DISTANCE: f32 = 46.0;
+
+    /// 动态控制是否启用滚动吸附与折叠联动（例如示例页切换不同摆放模式时按需开启）。
+    pub fn set_active(&self, active: bool) {
+        self.active.set(active);
+        if !active {
+            self.collapsed_hit.set(false);
+            self.clamped_scroll.set(0.0);
+        }
+    }
+
+    /// 滚动内容顶部应预留的占位高度，使搜索栏在顶部静止态视觉上自然内联在内容之前。
+    pub fn top_spacer(&self) -> Points {
+        px(Self::COLLAPSE_DISTANCE + 10.0)
+    }
+
+    /// 绑定页面主 `Scroll` 容器：驱动胶囊真实高度随滚动无变形收窄，并在半程松手时自动吸附到完全展开或完全隐藏。
+    pub fn bind_scroll(&self, scroll: Scroll) -> Scroll {
+        let this = self.clone();
+        let on_scroll_end_this = self.clone();
+        scroll
+            .element_ref(&self.scroll_ref)
+            .scroll_value(&self.scroll_y)
+            .on_scroll(move |event: &nsh_core::element::ScrollEvent| {
+                let y = event.offset.y.0;
+                this.last_y.replace(y);
+                if !this.active.get_untracked() {
+                    return;
+                }
+                let clamped = y.clamp(0.0, Self::COLLAPSE_DISTANCE);
+                if (this.clamped_scroll.get_untracked() - clamped).abs() > 0.05 {
+                    this.clamped_scroll.set(clamped);
+                }
+                let hidden = clamped >= Self::COLLAPSE_DISTANCE * 0.85;
+                if this.collapsed_hit.get_untracked() != hidden {
+                    this.collapsed_hit.set(hidden);
+                }
+            })
+            .on_scroll_end(move |_: &Point<Points>| {
+                if !on_scroll_end_this.active.get_untracked()
+                    || on_scroll_end_this.focused.get_untracked()
+                {
+                    return;
+                }
+                let y = on_scroll_end_this.last_y.get();
+                if y > 0.5 && y < Self::COLLAPSE_DISTANCE - 0.5 {
+                    let target = if y < Self::COLLAPSE_DISTANCE * 0.5 {
+                        0.0
+                    } else {
+                        Self::COLLAPSE_DISTANCE
+                    };
+                    on_scroll_end_this
+                        .scroll_ref
+                        .scroll_to(Point::new(px(0.), px(target)), true);
+                }
+            })
+    }
 }
 
 /// 跨平台搜索栏构建器。
@@ -34,9 +133,16 @@ pub struct SearchBar {
     query: Signal<String>,
     placeholder: SharedString,
     placement: SearchBarPlacement,
+    collapsible: Option<CollapsibleSearchScroll>,
     glass: bool,
     show_cancel_on_focus: Reactive<bool>,
     disabled: bool,
+    search_icon_color: Option<Reactive<AdaptiveColor>>,
+    inline_search_icon_color: Option<Reactive<AdaptiveColor>>,
+    floating_search_icon_color: Option<Reactive<AdaptiveColor>>,
+    clear_button_bg: Option<Reactive<AdaptiveColor>>,
+    clear_icon_color: Option<Reactive<AdaptiveColor>>,
+    cancel_icon_color: Option<Reactive<AdaptiveColor>>,
     on_submit: Option<Rc<dyn Fn(String)>>,
     on_clear: Option<Rc<dyn Fn()>>,
     on_cancel: Option<Rc<dyn Fn()>>,
@@ -48,9 +154,16 @@ pub fn search_bar(query: Signal<String>, placeholder: impl Into<SharedString>) -
         query,
         placeholder: placeholder.into(),
         placement: SearchBarPlacement::Inline,
+        collapsible: None,
         glass: true,
         show_cancel_on_focus: Reactive::Static(true),
         disabled: false,
+        search_icon_color: None,
+        inline_search_icon_color: None,
+        floating_search_icon_color: None,
+        clear_button_bg: None,
+        clear_icon_color: None,
+        cancel_icon_color: None,
         on_submit: None,
         on_clear: None,
         on_cancel: None,
@@ -58,13 +171,20 @@ pub fn search_bar(query: Signal<String>, placeholder: impl Into<SharedString>) -
 }
 
 impl SearchBar {
-    /// 设置搜索栏摆放模式（`Inline` / `FloatingTop` / `FloatingBottom`）。
+    /// 设置搜索栏摆放模式（`Inline` / `HeaderCollapsible` / `FloatingTop` / `FloatingBottom`）。
     pub fn placement(mut self, placement: SearchBarPlacement) -> Self {
         self.placement = placement;
         self
     }
 
-    /// 在 iOS 26+ 上是否使用系统液态玻璃表面（默认 `true`：`Inline` 聚焦时渐变为玻璃，`FloatingTop`/`FloatingBottom` 常驻玻璃）。
+    /// 绑定顶部可折叠滚动控制器，并自动切换到 [`SearchBarPlacement::HeaderCollapsible`] 模式。
+    pub fn collapsible_scroll(mut self, controller: CollapsibleSearchScroll) -> Self {
+        self.placement = SearchBarPlacement::HeaderCollapsible;
+        self.collapsible = Some(controller);
+        self
+    }
+
+    /// 在 iOS 26+ 上是否使用系统液态玻璃表面（默认 `true`：`Inline`/`HeaderCollapsible` 聚焦时渐变为玻璃，`FloatingTop`/`FloatingBottom` 常驻玻璃）。
     pub fn glass(mut self, enabled: bool) -> Self {
         self.glass = enabled;
         self
@@ -73,6 +193,42 @@ impl SearchBar {
     /// 聚焦或键盘展开时是否在右侧显示独立的圆形 `×` 收起按钮（默认 `true`，支持静态 `bool` 或响应式信号）。
     pub fn show_cancel_on_focus(mut self, show: impl IntoReactive<bool>) -> Self {
         self.show_cancel_on_focus = show.into_reactive();
+        self
+    }
+
+    /// 统一覆盖搜索图标颜色（优先级低于 [`Self::inline_search_icon_color`] 与 [`Self::floating_search_icon_color`]）。
+    pub fn search_icon_color(mut self, color: impl IntoReactive<AdaptiveColor>) -> Self {
+        self.search_icon_color = Some(color.into_reactive());
+        self
+    }
+
+    /// 仅覆盖内联态（含未聚焦的 `Inline` / `HeaderCollapsible`）下的搜索图标颜色。
+    pub fn inline_search_icon_color(mut self, color: impl IntoReactive<AdaptiveColor>) -> Self {
+        self.inline_search_icon_color = Some(color.into_reactive());
+        self
+    }
+
+    /// 仅覆盖悬浮态（`FloatingTop` / `FloatingBottom` 或聚焦后的液态玻璃态）下的搜索图标颜色。
+    pub fn floating_search_icon_color(mut self, color: impl IntoReactive<AdaptiveColor>) -> Self {
+        self.floating_search_icon_color = Some(color.into_reactive());
+        self
+    }
+
+    /// 覆盖内联清除按钮的圆形底色（默认使用 `theme().primary`）。
+    pub fn clear_button_bg(mut self, color: impl IntoReactive<AdaptiveColor>) -> Self {
+        self.clear_button_bg = Some(color.into_reactive());
+        self
+    }
+
+    /// 覆盖内联清除按钮内部 `×` 图标颜色（默认使用 `theme().primary_foreground`）。
+    pub fn clear_icon_color(mut self, color: impl IntoReactive<AdaptiveColor>) -> Self {
+        self.clear_icon_color = Some(color.into_reactive());
+        self
+    }
+
+    /// 覆盖右侧外部圆形收起按钮 `×` 图标颜色（默认使用 `theme().primary`）。
+    pub fn cancel_icon_color(mut self, color: impl IntoReactive<AdaptiveColor>) -> Self {
+        self.cancel_icon_color = Some(color.into_reactive());
         self
     }
 
@@ -107,7 +263,7 @@ fn ios26_unfocused_fill() -> Hsla {
 
 fn cancel_pill_surface(use_glass: bool, ios26: bool) -> View {
     if use_glass && ios26 {
-        // 右侧收起按钮仅在聚焦态出现，iOS 26+ 统一采用液态玻璃圆钮（对标 VidHub）。
+        // 右侧收起按钮仅在聚焦态出现，iOS 26+ 统一采用液态玻璃圆钮。
         ui::glass_effect(GlassEffect::Regular, true)
             .rounded_full()
             .items_center()
@@ -148,13 +304,23 @@ impl IntoElement for SearchBar {
         let use_glass = self.glass;
         let show_cancel_on_focus = self.show_cancel_on_focus;
         let disabled = self.disabled;
+        let search_icon_color = self.search_icon_color;
+        let inline_search_icon_color = self.inline_search_icon_color;
+        let floating_search_icon_color = self.floating_search_icon_color;
+        let clear_button_bg = self.clear_button_bg;
+        let clear_icon_color = self.clear_icon_color;
+        let cancel_icon_color = self.cancel_icon_color.map(Rc::new);
         let on_submit = self.on_submit;
         let on_clear = self.on_clear;
         let on_cancel = self.on_cancel;
         let placement = self.placement;
+        let collapsible = self.collapsible;
         let ios26 = ui::ios_glass_available();
 
-        let focused = signal(false);
+        let focused = collapsible
+            .as_ref()
+            .map(|c| c.focused)
+            .unwrap_or_else(|| signal(false));
         let kb_visible = ui::keyboard_visible_debounced();
         let show_cancel = computed(move || {
             show_cancel_on_focus.get()
@@ -187,7 +353,7 @@ impl IntoElement for SearchBar {
             }
         });
 
-        // iOS 26+ 内联形态聚焦时，底层双背景平滑从柔和浅灰切换为液态玻璃，绝不重建输入框。
+        // 内联/顶部可折叠形态聚焦时，底层双背景平滑从柔和浅灰切换为液态玻璃（或聚焦悬浮态），绝不重建输入框。
         let focus_mounted = stored(false);
         let focus_anim = animated_value(0.0_f32);
         effect(move || {
@@ -197,14 +363,14 @@ impl IntoElement for SearchBar {
                 focus_anim.set(if is_focused { 1.0 } else { 0.0 });
                 return;
             }
-            if ios26 {
+            if ios26 || placement == SearchBarPlacement::HeaderCollapsible {
                 focus_anim.spring(if is_focused { 1.0 } else { 0.0 }, Spring::new(260.0));
             } else {
                 focus_anim.set(if is_focused { 1.0 } else { 0.0 });
             }
         });
 
-        // 内联清除按钮出现/消失的轻柔缩放淡入动画（对标 VidHub）。
+        // 内联清除按钮出现/消失的轻柔缩放淡入动画。
         let has_clear = computed(move || !disabled && !query.get().is_empty());
         let clear_mounted = stored(false);
         let clear_anim = animated_value(if has_clear.get_untracked() { 1.0 } else { 0.0 });
@@ -218,9 +384,10 @@ impl IntoElement for SearchBar {
             clear_anim.timing(if visible { 1.0 } else { 0.0 }, 150.0, Easing::EaseOut);
         });
 
-        // iOS 26+ 对齐原生 44pt 液态玻璃按钮与 VidHub 搜索框体量（46pt 高 + 17pt 字体 + 19pt 图标），
+        // iOS 26+ 对齐原生 44pt 液态玻璃按钮体量（46pt 高 + 17pt 字体 + 19pt 图标），
         // 避免液态玻璃内收边让搜索栏显得偏瘦；iOS 26 以下与 Android 保持现有 44pt 比例。
-        let pill_height = if ios26 { px(46.) } else { px(44.) };
+        let pill_height_pt = if ios26 { 46.0_f32 } else { 44.0_f32 };
+        let pill_height = px(pill_height_pt);
         let input_height = px(36.);
         let text_size = if ios26 { px(17.) } else { px(16.) };
         let search_icon_size = if ios26 { px(19.) } else { px(18.) };
@@ -228,6 +395,22 @@ impl IntoElement for SearchBar {
         let clear_hit_size = if ios26 { px(30.) } else { px(28.) };
         let clear_badge_size = if ios26 { px(20.) } else { px(18.) };
         let clear_icon_size = if ios26 { px(12.) } else { px(11.) };
+
+        // HeaderCollapsible 模式的压缩进度（0 = 完全展开，1 = 完全收起）：
+        // - 下拉过量拖拽（y < 0）在 0 处钳位，搜索栏固定不动；
+        // - 聚焦时 unfocused_weight 弹簧降至 0，锁定为满高悬浮态，允许下方页面自由滚动。
+        let effective_collapse = if placement == SearchBarPlacement::HeaderCollapsible {
+            collapsible.as_ref().map(|ctrl| {
+                let scroll_progress = ctrl.scroll_y.interpolate(
+                    &[0.0, CollapsibleSearchScroll::COLLAPSE_DISTANCE],
+                    &[0.0, 1.0],
+                );
+                let unfocused_weight = focus_anim.interpolate(&[0.0, 1.0], &[1.0, 0.0]);
+                scroll_progress.mul(&unfocused_weight)
+            })
+        } else {
+            None
+        };
 
         let input_el = nsh_core::element::input()
             .flex_1()
@@ -251,8 +434,8 @@ impl IntoElement for SearchBar {
                 }
             });
 
-        // 对标 VidHub / iOS 原生清除键：深色实心小圆底 + 白色 ×，使用非聚焦触控目标，
-        // 保证软键盘展开时首击即可清除文本而不抢占输入框焦点。
+        // 内联清除按钮：默认主题色实心小圆底 + primary_foreground 白叉，支持外部单独覆盖；
+        // 采用非聚焦触控目标，保证软键盘展开时首击即可清除文本而不抢占输入框焦点。
         let clear_btn = {
             let on_clear = on_clear.clone();
             view()
@@ -286,7 +469,12 @@ impl IntoElement for SearchBar {
                     view()
                         .size(clear_badge_size)
                         .rounded_full()
-                        .bg(|| theme().foreground.opacity(0.75))
+                        .bg(move || {
+                            clear_button_bg
+                                .as_ref()
+                                .map(Reactive::get)
+                                .unwrap_or_else(|| theme().primary)
+                        })
                         .items_center()
                         .justify_center()
                         .child(
@@ -294,12 +482,48 @@ impl IntoElement for SearchBar {
                                 .name(nsh_ui::IconName::X)
                                 .w(clear_icon_size)
                                 .h(clear_icon_size)
-                                .text_color(|| theme().background),
+                                .text_color(move || {
+                                    clear_icon_color
+                                        .as_ref()
+                                        .map(Reactive::get)
+                                        .unwrap_or_else(|| theme().primary_foreground)
+                                }),
                         ),
                 )
         };
 
-        let pill_inner = view()
+        // 搜索图标配色解析：
+        // - 悬浮态（FloatingTop / FloatingBottom，或 Inline / HeaderCollapsible 聚焦切换为液态玻璃后）：
+        //   优先使用 floating_search_icon_color -> search_icon_color -> theme().primary；
+        // - 内联态（未聚焦的 Inline / HeaderCollapsible）：
+        //   优先使用 inline_search_icon_color -> search_icon_color -> iOS 26+ 中性灰 muted_foreground / 其他平台 theme().primary。
+        let resolved_search_icon_color = move || {
+            let is_floating = matches!(
+                placement,
+                SearchBarPlacement::FloatingTop | SearchBarPlacement::FloatingBottom
+            ) || (ios26 && use_glass && focused.get());
+            if is_floating {
+                floating_search_icon_color
+                    .as_ref()
+                    .or(search_icon_color.as_ref())
+                    .map(Reactive::get)
+                    .unwrap_or_else(|| theme().primary)
+            } else {
+                inline_search_icon_color
+                    .as_ref()
+                    .or(search_icon_color.as_ref())
+                    .map(Reactive::get)
+                    .unwrap_or_else(|| {
+                        if ios26 {
+                            theme().muted_foreground
+                        } else {
+                            theme().primary
+                        }
+                    })
+            }
+        };
+
+        let mut pill_inner = view()
             .w_full()
             .h_full()
             .px(if ios26 { px(16.) } else { px(14.) })
@@ -311,20 +535,33 @@ impl IntoElement for SearchBar {
                     .name(nsh_ui::IconName::Search)
                     .w(search_icon_size)
                     .h(search_icon_size)
-                    .text_color(|| theme().muted_foreground),
+                    .text_color(resolved_search_icon_color),
             )
             .child(input_el)
             .child(clear_btn);
 
-        let pill = if ios26 && use_glass && placement == SearchBarPlacement::Inline {
-            // 内联形态：未聚焦柔和中性实底，聚焦后交叉淡入液态玻璃背景，输入框保持挂载不丢焦点。
+        // 顶部折叠刚开始压缩（0..0.24，约前 11pt 滚动）就立刻平滑淡隐文字与图标，
+        // 避免在高度不足的窄胶囊内露出局促或裁切的文字。
+        if let Some(collapse) = &effective_collapse {
+            pill_inner = pill_inner
+                .bind_translate_y(&collapse.interpolate(&[0.0, 0.28, 1.0], &[0.0, -6.0, -6.0]))
+                .bind_opacity(&collapse.interpolate(&[0.0, 0.24, 1.0], &[1.0, 0.0, 0.0]));
+        }
+
+        let transitions_to_glass = matches!(
+            placement,
+            SearchBarPlacement::Inline | SearchBarPlacement::HeaderCollapsible
+        );
+        let pill_bg_base = if ios26 && use_glass && transitions_to_glass {
+            // 未聚焦柔和中性实底，聚焦后交叉淡入液态玻璃背景，输入框保持挂载不丢焦点。
             view()
-                .relative()
-                .flex_1()
-                .min_w(px(0.))
-                .h(pill_height)
+                .absolute()
+                .top(px(0.))
+                .left(px(0.))
+                .right(px(0.))
                 .rounded_full()
-                .when(disabled, |v| v.opacity(0.5_f32))
+                .overflow_hidden()
+                .pointer_events(PointerEvents::None)
                 .child(
                     view()
                         .absolute()
@@ -344,41 +581,79 @@ impl IntoElement for SearchBar {
                         .pointer_events(PointerEvents::None)
                         .bind_opacity(&focus_anim),
                 )
-                .child(pill_inner)
         } else if ios26 && use_glass {
             ui::glass_effect(GlassEffect::Regular, true)
-                .flex_1()
-                .min_w(px(0.))
-                .h(pill_height)
+                .absolute()
+                .top(px(0.))
+                .left(px(0.))
+                .right(px(0.))
                 .rounded_full()
-                .when(disabled, |v| v.opacity(0.5_f32))
-                .child(pill_inner)
+                .pointer_events(PointerEvents::None)
         } else if ios26 {
             view()
-                .flex_1()
-                .min_w(px(0.))
-                .h(pill_height)
+                .absolute()
+                .top(px(0.))
+                .left(px(0.))
+                .right(px(0.))
                 .rounded_full()
                 .bg(ios26_unfocused_fill)
                 .border_1()
                 .border_color(|| theme().border.opacity(0.35))
-                .when(disabled, |v| v.opacity(0.5_f32))
-                .child(pill_inner)
+                .pointer_events(PointerEvents::None)
         } else {
             view()
-                .flex_1()
-                .min_w(px(0.))
-                .h(pill_height)
+                .absolute()
+                .top(px(0.))
+                .left(px(0.))
+                .right(px(0.))
                 .rounded_full()
                 .bg(|| theme().card)
                 .border_1()
                 .border_color(|| theme().border.opacity(0.75))
-                .when(disabled, |v| v.opacity(0.5_f32))
-                .child(pill_inner)
+                .pointer_events(PointerEvents::None)
         };
+
+        // 顶部折叠模式下动态更新胶囊的真实高度而非做 Y 轴矩阵压扁：
+        // rounded_full() 会按当前高度自动计算 radius = current_h / 2，
+        // 即使缩窄到 8pt/4pt 左右两侧仍保持完美正半圆端盖、零椭圆变形，且全程不降低透明度。
+        let pill_bg = if placement == SearchBarPlacement::HeaderCollapsible
+            && let Some(ctrl) = collapsible.as_ref()
+        {
+            let clamped = ctrl.clamped_scroll;
+            let height_signal = computed(move || {
+                if focused.get() {
+                    pill_height_pt
+                } else {
+                    let ratio = (clamped.get() / CollapsibleSearchScroll::COLLAPSE_DISTANCE)
+                        .clamp(0.0, 1.0);
+                    (pill_height_pt * (1.0 - ratio)).max(0.0)
+                }
+            });
+            pill_bg_base
+                .h(move || px(height_signal.get()))
+                .opacity(move || {
+                    if height_signal.get() <= 0.5 {
+                        0.0_f32
+                    } else {
+                        1.0_f32
+                    }
+                })
+        } else {
+            pill_bg_base.h_full()
+        };
+
+        let pill = view()
+            .relative()
+            .flex_1()
+            .min_w(px(0.))
+            .h(pill_height)
+            .when(disabled, |v| v.opacity(0.5_f32))
+            .child(pill_bg)
+            .child(pill_inner);
 
         let cancel_btn = when(show_cancel, move || {
             let on_cancel = on_cancel.clone();
+            let cancel_icon_color = cancel_icon_color.clone();
             cancel_pill_surface(use_glass, ios26)
                 .ml_2()
                 .size(pill_height)
@@ -406,7 +681,12 @@ impl IntoElement for SearchBar {
                                 .name(nsh_ui::IconName::X)
                                 .w(cancel_icon_size)
                                 .h(cancel_icon_size)
-                                .text_color(|| theme().foreground),
+                                .text_color(move || {
+                                    cancel_icon_color
+                                        .as_deref()
+                                        .map(Reactive::get)
+                                        .unwrap_or_else(|| theme().primary)
+                                }),
                         ),
                 )
         });
@@ -420,6 +700,20 @@ impl IntoElement for SearchBar {
 
         match placement {
             SearchBarPlacement::Inline => bar_row.into_element(),
+            SearchBarPlacement::HeaderCollapsible => {
+                let row = if let Some(ctrl) = collapsible {
+                    bar_row.pointer_events(move || {
+                        if !focused.get() && ctrl.collapsed_hit.get() {
+                            PointerEvents::None
+                        } else {
+                            PointerEvents::BoxNone
+                        }
+                    })
+                } else {
+                    bar_row
+                };
+                top_floating_search_host().child(row).into_element()
+            }
             SearchBarPlacement::FloatingTop => {
                 top_floating_search_host().child(bar_row).into_element()
             }

@@ -357,7 +357,7 @@ pub fn nav_header_title_pill(title: impl Into<SharedString>) -> AnyElement {
             text(title)
                 .text_size(px(16.))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(|| crate::theme::theme().foreground),
+                .text_color(|| crate::theme::theme().primary),
         )
         .into_element()
 }
