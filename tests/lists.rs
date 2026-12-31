@@ -1429,7 +1429,7 @@ mod gallery_test {
         app.first_render().unwrap();
         app.wait_for("text:替换").unwrap();
 
-        // Android 透明导航页在尚未收到窗口 inset 时，应至少预留 64dp（而非旧版 56dp）。
+        // Android 透明导航页在尚未收到窗口 inset 时，应按状态栏 + 56dp 预留顶部避让（含安全区占位时不回弹）。
         let row_y = app
             .screen()
             .layout("text:替换")
@@ -1439,8 +1439,8 @@ mod gallery_test {
             .origin
             .y;
         assert!(
-            row_y >= px(64.),
-            "Android navigation_page 首帧顶部避让应不低于 64dp，实际 row_y={row_y:?}"
+            row_y >= px(56.),
+            "Android navigation_page 首帧顶部避让应不低于 56dp，实际 row_y={row_y:?}"
         );
 
         // 点击「替换」触发下方新增分组（导致 structure 变更重建行），行上的 225ms 轻点高亮动画仍应完整播放。

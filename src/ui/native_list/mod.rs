@@ -654,32 +654,49 @@ struct NavigationInsetProps {
     fallback: Prop<bool>,
 }
 
-// 缓存 Android 上一次透明导航栏实测的顶部避让高度，切 Tab 或推入新页首帧直接对齐，避免从 56dp 跳动到实际高度。
+// 缓存 Android 全屏透明导航栏实测的顶部避让高度，切 Tab 或推入新页首帧直接对齐，避免从安全区/56dp 跳动到实际高度。
 static LAST_ANDROID_NAV_TOP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
-fn android_nav_top_fallback() -> Points {
+fn android_nav_top_fallback_for(safe_top: Points) -> Points {
     let cached = f32::from_bits(LAST_ANDROID_NAV_TOP.load(std::sync::atomic::Ordering::Relaxed));
-    if cached > 0. {
+    if cached >= safe_top.0 + 44. {
         px(cached)
     } else {
-        // Android 透明顶栏含状态栏安全区 + Material 3 TopAppBar 标准高度（64dp）。
-        nsh_core::element::safe_area().top + px(64.)
+        // NSH Android 默认 TopAppBar 高度为 56dp，透明顶栏下需叠加状态栏安全区。
+        safe_top + px(56.)
     }
+}
+
+fn android_nav_top_fallback() -> Points {
+    android_nav_top_fallback_for(nsh_core::element::safe_area().top)
+}
+
+fn resolve_android_nav_top(top: Points, safe_top: Points, fallback: bool) -> Points {
+    if !fallback {
+        return top;
+    }
+    // 新页面首次挂载时，NSH 的 insets 信号会先短暂初始化为 safe_area()（仅状态栏高度），
+    // 提交结束前再写入 Screen 未上报时的 0，随后 Android 布局完 TopAppBar 才上报真实高度（状态栏 + 栏高）。
+    // 跳过这两种未就绪的占位值，避免污染缓存并导致切 Tab 首帧向上回弹再下跳。
+    let is_unmeasured_placeholder = top <= px(0.) || (top - safe_top).abs() <= px(1.);
+    if is_unmeasured_placeholder {
+        return android_nav_top_fallback_for(safe_top);
+    }
+    if top.0 >= safe_top.0 + 44. {
+        LAST_ANDROID_NAV_TOP.store(top.0.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    }
+    top
 }
 
 // Android 透明导航栏下读取 cx.insets().top 避让状态栏与标题栏；固定导航栏时为 0。
 #[component]
 fn NavigationInset(props: NavigationInsetProps, cx: Scope<NoEvent>) -> impl IntoElement {
     view().flex_shrink_0().h(move || {
-        let top = cx.insets().top;
-        if top > px(0.) {
-            LAST_ANDROID_NAV_TOP.store(top.0.to_bits(), std::sync::atomic::Ordering::Relaxed);
-            top
-        } else if props.fallback.get() {
-            android_nav_top_fallback()
-        } else {
-            px(0.)
-        }
+        resolve_android_nav_top(
+            cx.insets().top,
+            nsh_core::element::safe_area().top,
+            props.fallback.get(),
+        )
     })
 }
 
@@ -1017,4 +1034,27 @@ pub fn native_list_with_options(
         }
     })
     .into_element()
+}
+
+#[cfg(test)]
+mod android_inset_tests {
+    use super::*;
+
+    #[test]
+    fn placeholder_safe_area_and_zero_never_clobber_cached_nav_top() {
+        LAST_ANDROID_NAV_TOP.store(0, std::sync::atomic::Ordering::Relaxed);
+        let safe_top = px(36.);
+        // 首次冷启动未上报前：回退到 safe_top + 56dp = 92dp。
+        assert_eq!(resolve_android_nav_top(px(0.), safe_top, true), px(92.));
+        // Android 上报实测全屏透明顶栏高度（例如 98dp）后写入缓存。
+        assert_eq!(resolve_android_nav_top(px(98.), safe_top, true), px(98.));
+        // 切 Tab 新页首帧：insets 依次短暂出现 safe_top (36dp) 和 0dp，均保持 98dp 无跳动。
+        assert_eq!(resolve_android_nav_top(safe_top, safe_top, true), px(98.));
+        assert_eq!(resolve_android_nav_top(px(0.), safe_top, true), px(98.));
+        // 半屏 Sheet 内的顶栏高度（56dp，不含状态栏）正常生效，但不会覆盖全屏缓存 98dp。
+        assert_eq!(resolve_android_nav_top(px(56.), safe_top, true), px(56.));
+        assert_eq!(resolve_android_nav_top(px(0.), safe_top, true), px(98.));
+        // 非透明导航页（fallback=false）原样透传 0。
+        assert_eq!(resolve_android_nav_top(px(0.), safe_top, false), px(0.));
+    }
 }
