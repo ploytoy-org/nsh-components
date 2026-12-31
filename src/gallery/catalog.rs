@@ -1,7 +1,7 @@
-//! 组件目录单一数据源：完整覆盖 `nsh-ui` 全部 56 组件 + 本库专属组件（共 69 项）。
+//! 组件目录单一数据源：完整覆盖 `nsh-ui` 全部 56 组件 + 本库专属组件（共 70 项）。
 //!
 //! 列表分为两组，每组内部严格按组件名称字母升序排列：
-//! 1. **原生扩展与自定义组件（19 项）**：当前仓库新增或提供平台原生/定制扩展能力的组件。
+//! 1. **原生扩展与自定义组件（20 项）**：当前仓库新增或提供平台原生/定制扩展能力的组件。
 //! 2. **NSH 官方组件（50 项）**：使用 `nsh-ui` 的官方组件。
 
 use super::*;
@@ -48,6 +48,7 @@ pub(super) const GROUPS: &[Group] = &[
             ("tabs", "Tabs", "square.split.2x1"),
             ("title-bar", "TitleBar", "menubar.rectangle"),
             ("toaster", "Toaster", "bell.badge"),
+            ("toolbar", "Toolbar", "hammer"),
         ],
     },
     Group {
@@ -142,6 +143,7 @@ pub const CATALOG: &[(&str, &str)] = &[
     ("tabs", "Tabs"),
     ("title-bar", "TitleBar"),
     ("toaster", "Toaster"),
+    ("toolbar", "Toolbar"),
     // NSH 官方组件 (50)
     ("accordion", "Accordion"),
     ("alert", "Alert"),
@@ -221,6 +223,7 @@ pub(super) fn render(key: &str) -> AnyElement {
         "tabs" => pages::tabs::render().into_element(),
         "title-bar" => pages::title_bar::render().into_element(),
         "toaster" => pages::toaster::render().into_element(),
+        "toolbar" => pages::toolbar::render().into_element(),
         // NSH 官方组件 (50)
         "accordion" => pages::accordion::render().into_element(),
         "alert" => pages::alert::render().into_element(),
@@ -291,7 +294,7 @@ mod tests {
         assert_eq!(GROUPS.len(), 2);
         assert_eq!(GROUPS[0].id, "extended");
         assert_eq!(GROUPS[1].id, "official");
-        assert_eq!(GROUPS[0].items.len(), 19);
+        assert_eq!(GROUPS[0].items.len(), 20);
         assert_eq!(GROUPS[1].items.len(), 50);
 
         for key in ["context-menu", "tab-bar", "tabs", "title-bar"] {

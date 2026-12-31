@@ -431,6 +431,8 @@ pub(super) fn overview_page() -> impl IntoElement {
                 pages::glass_effect::render_inline().into_element()
             } else if key == "floating-action-button" {
                 pages::floating_action_button::render_inline().into_element()
+            } else if key == "search-field" {
+                pages::search_field::render_inline().into_element()
             } else if key == "selection-toolbar" {
                 pages::selection_toolbar::render_inline().into_element()
             } else if is_fill_page(key) {

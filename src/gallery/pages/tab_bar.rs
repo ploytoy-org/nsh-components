@@ -1,5 +1,5 @@
 use crate::{
-    gallery::{note, page_bg, row, section_desc},
+    gallery::{GalleryHeaderHidden, note, page_bg, row, section, section_desc},
     theme::theme,
     ui::{self, TabBarItem, TabIcon, TabLabelVisibility},
 };
@@ -16,6 +16,18 @@ pub fn render() -> impl IntoElement {
     let hide_labels = signal(false);
     let hidden = signal(false);
     let fallback_mode = signal(!ui::uses_native_tab_bar());
+    let auto_hide_header = signal(false);
+    let header_hidden = use_context::<GalleryHeaderHidden>()
+        .map(|ctx| ctx.0)
+        .unwrap_or_else(|| signal(false));
+    let anchor_y = stored(0.0_f32);
+
+    effect(move || {
+        if !auto_hide_header.get() {
+            header_hidden.set(false);
+        }
+    });
+    nsh_core::element::cleanup(move || header_hidden.set(false));
 
     let current_name = move || {
         let mut names = vec!["笔记"];
@@ -47,121 +59,208 @@ pub fn render() -> impl IntoElement {
         items
     };
 
-    let content = ui::page_scroll(scroll()).flex_1().child(
-        view()
-            .p_4()
-            .pb(px(120.))
-            .gap_4()
-            .child(
-                section_desc(
-                    "跨平台底部导航栏",
-                    "底栏固定贴在页面最底部。iOS/Android 默认挂载系统原生 TabBar（iOS 26 为 Liquid Glass），桌面与 Web 回退为主题胶囊底栏。",
+    let mut feed = view().gap_2();
+    for i in 1..=14 {
+        feed = feed.child(
+            view()
+                .p_3()
+                .rounded(px(12.))
+                .bg(|| theme().card)
+                .border_1()
+                .border_color(|| theme().border.opacity(0.55))
+                .gap(px(2.))
+                .child(
+                    text(format!("示例流卡片 #{i:02}"))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_size(px(15.)),
                 )
                 .child(
-                    ui::card_content()
-                        .gap_3()
-                        .child(
-                            view()
-                                .p_3()
-                                .rounded(px(12.))
-                                .bg(|| theme().muted)
-                                .gap_1()
-                                .child(
-                                    text(move || {
-                                        format!("当前页签：{}（下标 {}）", current_name(), selected.get())
-                                    })
-                                    .text_size(px(15.))
-                                    .font_weight(FontWeight::SEMIBOLD),
-                                )
-                                .child(note(move || {
-                                    if fallback_mode.get() {
-                                        "当前样式：跨平台胶囊回退底栏（底栏内横向拖动不触发侧滑返回）"
-                                    } else {
-                                        "当前样式：系统原生 TabBar（贴底叠层显示）"
-                                    }
-                                })),
-                        )
-                        .when(ui::uses_native_tab_bar(), |v| {
-                            v.child(
-                                ui::tabs()
-                                    .value(move || {
-                                        Some(
-                                            if fallback_mode.get() {
-                                                "fallback"
-                                            } else {
-                                                "native"
-                                            }
-                                            .into(),
-                                        )
-                                    })
-                                    .on_change(move |mode: &SharedString| {
-                                        fallback_mode.set(mode.as_str() == "fallback");
-                                    })
-                                    .child(
-                                        ui::tabs_list()
-                                            .size(ui::Size::Sm)
-                                            .accessibility_label("底栏实现")
-                                            .child(ui::tabs_trigger().value("native").child("系统原生"))
-                                            .child(
-                                                ui::tabs_trigger()
-                                                    .value("fallback")
-                                                    .child("胶囊回退"),
-                                            ),
-                                    ),
-                            )
-                        })
-                        .child(
-                            row()
-                                .child(
-                                    ui::button()
-                                        .variant(ui::ButtonVariant::Secondary)
-                                        .size(ui::Size::Sm)
-                                        .on_press(move |_: &ui::PressEvent| {
-                                            show_workspaces.update(|v| *v = !*v);
-                                            selected.set(0);
-                                        })
-                                        .child(text(move || {
-                                            if show_workspaces.get() {
-                                                "取消固定「工作区」"
-                                            } else {
-                                                "固定「工作区」"
-                                            }
-                                        })),
-                                )
-                                .child(
-                                    ui::button()
-                                        .variant(ui::ButtonVariant::Secondary)
-                                        .size(ui::Size::Sm)
-                                        .on_press(move |_: &ui::PressEvent| {
-                                            hide_labels.update(|v| *v = !*v);
-                                        })
-                                        .child(text(move || {
-                                            if hide_labels.get() {
-                                                "显示标签文字"
-                                            } else {
-                                                "仅显示图标"
-                                            }
-                                        })),
-                                )
-                                .child(
-                                    ui::button()
-                                        .variant(ui::ButtonVariant::Outline)
-                                        .size(ui::Size::Sm)
-                                        .on_press(move |_: &ui::PressEvent| {
-                                            hidden.update(|v| *v = !*v);
-                                        })
-                                        .child(text(move || {
-                                            if hidden.get() {
-                                                "显示底栏"
-                                            } else {
-                                                "隐藏底栏"
-                                            }
-                                        })),
-                                ),
-                        ),
+                    text("开启「滚动自动隐藏顶栏」后，向下滚动收起顶部导航栏，向上回滑或回顶立即恢复。")
+                        .text_size(px(12.))
+                        .text_color(|| theme().muted_foreground),
                 ),
-            ),
-    );
+        );
+    }
+
+    let content = ui::page_scroll(scroll())
+        .flex_1()
+        .on_scroll(move |event: &nsh_core::element::ScrollEvent| {
+            let y = event.offset.y.0.max(0.);
+            if !auto_hide_header.get_untracked() {
+                anchor_y.replace(y);
+                return;
+            }
+            if y <= 12. {
+                anchor_y.replace(y);
+                if header_hidden.get_untracked() {
+                    header_hidden.set(false);
+                }
+                return;
+            }
+            let prev = anchor_y.get();
+            let delta = y - prev;
+            if delta >= 24. && y > 48. {
+                anchor_y.replace(y);
+                if !header_hidden.get_untracked() {
+                    header_hidden.set(true);
+                }
+            } else if delta <= -16. {
+                anchor_y.replace(y);
+                if header_hidden.get_untracked() {
+                    header_hidden.set(false);
+                }
+            }
+        })
+        .child(
+            view()
+                .p_4()
+                .pb(px(120.))
+                .gap_4()
+                .child(
+                    section_desc(
+                        "跨平台底部导航栏与顶栏隐藏",
+                        "底栏固定贴在页面最底部。iOS/Android 默认挂载系统原生 TabBar（iOS 26 为 Liquid Glass），桌面与 Web 回退为主题胶囊底栏；可开启下方开关体验向下滚动隐藏顶栏。",
+                    )
+                    .child(
+                        ui::card_content()
+                            .gap_3()
+                            .child(
+                                view()
+                                    .p_3()
+                                    .rounded(px(12.))
+                                    .bg(|| theme().muted)
+                                    .gap_1()
+                                    .child(
+                                        text(move || {
+                                            format!(
+                                                "当前页签：{}（下标 {}）· 顶栏：{}",
+                                                current_name(),
+                                                selected.get(),
+                                                if header_hidden.get() {
+                                                    "已隐藏"
+                                                } else {
+                                                    "已显示"
+                                                }
+                                            )
+                                        })
+                                        .text_size(px(15.))
+                                        .font_weight(FontWeight::SEMIBOLD),
+                                    )
+                                    .child(note(move || {
+                                        if fallback_mode.get() {
+                                            "当前样式：跨平台胶囊回退底栏（底栏内横向拖动不触发侧滑返回）"
+                                        } else {
+                                            "当前样式：系统原生 TabBar（贴底叠层显示）"
+                                        }
+                                    })),
+                            )
+                            .when(ui::uses_native_tab_bar(), |v| {
+                                v.child(
+                                    ui::tabs()
+                                        .value(move || {
+                                            Some(
+                                                if fallback_mode.get() {
+                                                    "fallback"
+                                                } else {
+                                                    "native"
+                                                }
+                                                .into(),
+                                            )
+                                        })
+                                        .on_change(move |mode: &SharedString| {
+                                            fallback_mode.set(mode.as_str() == "fallback");
+                                        })
+                                        .child(
+                                            ui::tabs_list()
+                                                .size(ui::Size::Sm)
+                                                .accessibility_label("底栏实现")
+                                                .child(
+                                                    ui::tabs_trigger()
+                                                        .value("native")
+                                                        .child("系统原生"),
+                                                )
+                                                .child(
+                                                    ui::tabs_trigger()
+                                                        .value("fallback")
+                                                        .child("胶囊回退"),
+                                                ),
+                                        ),
+                                )
+                            })
+                            .child(
+                                row()
+                                    .child(
+                                        ui::button()
+                                            .variant(ui::ButtonVariant::Secondary)
+                                            .size(ui::Size::Sm)
+                                            .on_press(move |_: &ui::PressEvent| {
+                                                show_workspaces.update(|v| *v = !*v);
+                                                selected.set(0);
+                                            })
+                                            .child(text(move || {
+                                                if show_workspaces.get() {
+                                                    "取消固定「工作区」"
+                                                } else {
+                                                    "固定「工作区」"
+                                                }
+                                            })),
+                                    )
+                                    .child(
+                                        ui::button()
+                                            .variant(ui::ButtonVariant::Secondary)
+                                            .size(ui::Size::Sm)
+                                            .on_press(move |_: &ui::PressEvent| {
+                                                hide_labels.update(|v| *v = !*v);
+                                            })
+                                            .child(text(move || {
+                                                if hide_labels.get() {
+                                                    "显示标签文字"
+                                                } else {
+                                                    "仅显示图标"
+                                                }
+                                            })),
+                                    )
+                                    .child(
+                                        ui::button()
+                                            .variant(ui::ButtonVariant::Outline)
+                                            .size(ui::Size::Sm)
+                                            .on_press(move |_: &ui::PressEvent| {
+                                                hidden.update(|v| *v = !*v);
+                                            })
+                                            .child(text(move || {
+                                                if hidden.get() {
+                                                    "显示底栏"
+                                                } else {
+                                                    "隐藏底栏"
+                                                }
+                                            })),
+                                    )
+                                    .child(
+                                        ui::button()
+                                            .variant(move || {
+                                                if auto_hide_header.get() {
+                                                    ui::ButtonVariant::Default
+                                                } else {
+                                                    ui::ButtonVariant::Outline
+                                                }
+                                            })
+                                            .size(ui::Size::Sm)
+                                            .on_press(move |_: &ui::PressEvent| {
+                                                auto_hide_header.update(|v| *v = !*v);
+                                            })
+                                            .child(text(move || {
+                                                if auto_hide_header.get() {
+                                                    "关闭滚动隐藏顶栏"
+                                                } else {
+                                                    "开启滚动隐藏顶栏"
+                                                }
+                                            })),
+                                    ),
+                            ),
+                    ),
+                )
+                .child(section("滚动测试区域").child(ui::card_content().child(feed))),
+        );
 
     let bottom = dynamic(move || {
         let is_fallback = fallback_mode.get();

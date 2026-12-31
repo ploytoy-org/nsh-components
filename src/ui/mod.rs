@@ -192,6 +192,8 @@ pub mod color_picker;
 pub use color_picker::*;
 pub mod glass_effect;
 pub use glass_effect::*;
+pub mod keyboard_avoiding_bar;
+pub use keyboard_avoiding_bar::*;
 pub mod link;
 pub use link::*;
 pub mod menu_defaults;
@@ -214,6 +216,8 @@ mod toast;
 pub use toast::*;
 pub mod native_toast;
 pub use native_toast::*;
+pub mod search_bar;
+pub use search_bar::*;
 pub mod search_field;
 pub use search_field::*;
 pub mod selection_toolbar;
@@ -224,6 +228,8 @@ pub mod tab_bar;
 pub use tab_bar::*;
 pub mod title_bar;
 pub use title_bar::*;
+pub mod toolbar;
+pub use toolbar::*;
 
 /// 跨平台应用根窗口：
 /// - 桌面端使用 `nsh_core::element::desktop::window()` 承载窗口标题与多窗口能力；

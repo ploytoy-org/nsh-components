@@ -128,3 +128,47 @@ fn manual_slider_feedback_preserves_value_changes() {
     app.press_key("right").unwrap();
     app.wait_for("text:当前值 11").unwrap();
 }
+
+#[component]
+fn SearchBarPage() -> impl IntoElement {
+    gallery::page("search-field")
+}
+
+#[component]
+fn ToolbarPage() -> impl IntoElement {
+    gallery::page("toolbar")
+}
+
+#[component]
+fn TabBarPage() -> impl IntoElement {
+    gallery::page("tab-bar")
+}
+
+#[test]
+fn search_bar_modes_filtering_and_toolbar_pages_work() {
+    let mut search = render::<SearchBarPage>();
+    search.wait_for("text:架构设计.md").unwrap();
+    search
+        .type_text("label:搜索笔记、标签或关键词…", "Android")
+        .unwrap();
+    search.wait_for("text:Android 适配清单.md").unwrap();
+    assert!(!search.screen().shows("架构设计.md"));
+    search.press("text:顶部悬浮").unwrap();
+    search.wait_for("label:顶部悬浮搜索…").unwrap();
+    search.press("text:底部悬浮").unwrap();
+    search
+        .wait_for("label:底部悬浮搜索（自动避让键盘）…")
+        .unwrap();
+
+    let mut toolbar = render::<ToolbarPage>();
+    toolbar.wait_for("text:Surface 工具栏与分组").unwrap();
+    toolbar.press("text:中").unwrap();
+    toolbar.wait_for("text:对齐：居中").unwrap();
+    toolbar.press("text:禁用「字形」分组").unwrap();
+    toolbar.wait_for("text:恢复「字形」分组").unwrap();
+
+    let mut tab_bar = render::<TabBarPage>();
+    tab_bar.wait_for("text:开启滚动隐藏顶栏").unwrap();
+    tab_bar.press("text:开启滚动隐藏顶栏").unwrap();
+    tab_bar.wait_for("text:关闭滚动隐藏顶栏").unwrap();
+}
