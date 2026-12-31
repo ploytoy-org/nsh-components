@@ -85,7 +85,7 @@ pub(super) fn table(
     refreshing: Signal<bool>,
     on_refresh: Option<impl Fn() + 'static>,
     feedback: RowFeedback,
-    (collapsed, tint_header): (Option<Signal<bool>>, bool),
+    (collapsed, tint_header, leading_title): (Option<Signal<bool>>, bool, Option<String>),
 ) -> AnyElement {
     let revision = signal(0u32);
     let picking_color = signal(None::<(String, [f32; 4])>);
@@ -181,6 +181,7 @@ pub(super) fn table(
             "revision": revision.get(),
             "tintHeader": tint_header,
             "watchTitle": collapsed.is_some(),
+            "leadingTitle": leading_title,
             "notifyActivation": feedback.0.is_some(),
             "delaysContentTouches": delays.as_ref().map(Reactive::get),
             "refreshable": refreshable && !m.disabled && !m.editing,

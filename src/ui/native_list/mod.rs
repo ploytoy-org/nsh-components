@@ -499,6 +499,7 @@ pub struct NativeListOptions {
     delays: Option<Reactive<bool>>,
     refresh: Option<Box<dyn Fn() -> RefreshTask>>,
     collapsed: Option<Signal<bool>>,
+    leading_title: Option<String>,
     tint_header: bool,
 }
 
@@ -516,6 +517,13 @@ impl NativeListOptions {
     /// iOS 26 让所属导航页的按钮使用列表主题色，仅用于占满页面的主列表。
     pub fn tint_header(mut self) -> Self {
         self.tint_header = true;
+        self
+    }
+
+    /// iOS 大标题折叠时收起左侧图文菜单的文字，保留原按钮和菜单。
+    /// 传入与 HeaderItem::symbol_title 一致的标题，其他平台保持原样。
+    pub fn collapsing_leading_title(mut self, title: impl Into<String>) -> Self {
+        self.leading_title = Some(title.into());
         self
     }
 
@@ -599,10 +607,11 @@ pub fn native_list_with_options(
         delays,
         refresh,
         collapsed,
+        leading_title,
         tint_header,
     } = options;
     #[cfg(not(target_os = "ios"))]
-    let _ = (collapsed, tint_header);
+    let _ = (collapsed, tint_header, leading_title);
     let refreshing = signal(false);
     let on_refresh = refresh.map(|refresh| {
         move || {
@@ -649,7 +658,7 @@ pub fn native_list_with_options(
             refreshing,
             on_refresh,
             feedback,
-            (collapsed, tint_header),
+            (collapsed, tint_header, leading_title),
         );
     }
     let make_list = move || {

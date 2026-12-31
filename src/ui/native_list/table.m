@@ -127,6 +127,9 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
 @property(nonatomic,assign) BOOL returning;
 @property(nonatomic,assign) BOOL notifyActivation;
 @property(nonatomic,assign) BOOL watchTitle;
+@property(nonatomic,assign) BOOL notifyTitle;
+@property(nonatomic,weak) UILabel *fadingTitle;
+@property(nonatomic,copy) NSString *leadingTitle;
 @property(nonatomic,assign) BOOL tintHeader;
 @property(nonatomic,assign) BOOL collapsed;
 @property(nonatomic,strong) NSMutableDictionary<NSString *, NSNumber *> *selectionDelta;
@@ -231,6 +234,9 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
     content.text = group[header ? @"title" : @"footer"];
     content.textProperties.numberOfLines = 0;
     view.contentConfiguration = content;
+    // 分组标题和尾注也随滚动经过安全区，不能将遮挡范围计入自适应高度。
+    view.insetsLayoutMarginsFromSafeArea = NO;
+    view.contentView.insetsLayoutMarginsFromSafeArea = NO;
     view.accessories = @[];
     NSDictionary *menu = group[@"headerMenu"];
     if (!header || ![menu isKindOfClass:NSDictionary.class]) return view;
@@ -642,15 +648,65 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
         finish(nil);
     }
 }
+- (void)syncLeadingTitle:(BOOL)animated {
+    if (!self.leadingTitle.length || self.collectionView.isEditing || !self.emit) return;
+    UINavigationBar *bar = self.navigationController.navigationBar;
+    UIViewController *page = self.navigationController.topViewController;
+    if (!page.viewIfLoaded || bar.topItem != page.navigationItem || ![self.view isDescendantOfView:page.view]) return;
+    UIBarButtonItem *item = bar.topItem.leftBarButtonItem;
+    if (![item.customView isKindOfClass:UIButton.class]) return;
+    UIButton *button = (UIButton *)item.customView;
+    UIButtonConfiguration *config = button.configuration;
+    if (!button.menu || !config.image || (config.title.length && ![config.title isEqual:self.leadingTitle])) return;
+    if (self.collapsed == (config.title.length == 0)) return;
+    config.title = self.collapsed ? nil : self.leadingTitle;
+    config.imagePadding = self.collapsed ? 0 : 4;
+    CGFloat padding = self.collapsed ? 4 : 12;
+    config.contentInsets = NSDirectionalEdgeInsetsMake(7, padding, 7, padding);
+    button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
+    button.clipsToBounds = YES;
+    [self.fadingTitle removeFromSuperview];
+    BOOL animate = animated && button.window && !UIAccessibilityIsReduceMotionEnabled();
+    // UIKit 会立即移除旧文字。临时标签只负责淡出，折返时立即清理。
+    UILabel *label = animate && self.collapsed ? [UILabel new] : nil;
+    if (label) {
+        label.frame = [button.titleLabel convertRect:button.titleLabel.bounds toView:button];
+        label.font = button.titleLabel.font;
+        label.textColor = config.baseForegroundColor ?: button.tintColor;
+        label.text = self.leadingTitle;
+        label.isAccessibilityElement = NO;
+        self.fadingTitle = label;
+        [button addSubview:label];
+    }
+    void (^update)(void) = ^{
+        button.configuration = config;
+        [button sizeToFit];
+        [bar setNeedsLayout];
+        [bar layoutIfNeeded];
+        label.alpha = 0;
+    };
+    if (animate) {
+        [UIView animateWithDuration:0.22 delay:0
+            options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState
+            animations:update completion:^(__unused BOOL finished) { [label removeFromSuperview]; }];
+    } else {
+        [UIView performWithoutAnimation:update];
+    }
+}
 - (void)scrollViewDidScroll:(UIScrollView *)scrollView {
     if (!self.watchTitle || self.collectionView.isEditing || !self.emit || !scrollView.window) return;
     UINavigationBar *bar = self.navigationController.navigationBar;
     if (!bar || !bar.prefersLargeTitles) return;
-    // 使用可见内容相对安全区的偏移；大标题展开和回弹时都在起点。
-    CGFloat offset = scrollView.contentOffset.y + scrollView.adjustedContentInset.top;
-    BOOL collapsed = offset > (self.collapsed ? 0.5 : 2);
+    // 滚动回调早于安全区更新，不能把一帧的偏移差当成折叠。以导航栏从
+    // 展开高度实际收缩的距离为准，折返时留出迟滞区，避免临界点来回切换。
+    CGFloat expanded = [bar sizeThatFits:bar.bounds.size].height;
+    CGFloat contraction = expanded - CGRectGetHeight(bar.bounds);
+    UIFont *font = bar.largeTitleTextAttributes[NSFontAttributeName] ?: [UIFont preferredFontForTextStyle:UIFontTextStyleLargeTitle compatibleWithTraitCollection:bar.traitCollection];
+    BOOL collapsed = contraction >= font.lineHeight * (self.collapsed ? 0.55 : 0.8);
     if (self.collapsed == collapsed) return;
     self.collapsed = collapsed;
+    [self syncLeadingTitle:YES];
+    if (!self.notifyTitle || !self.emit) return;
     NSData *data = [NSJSONSerialization dataWithJSONObject:@[@"largeTitle", @(collapsed)] options:0 error:nil];
     if (data) self.emit(self.context, data.bytes, data.length);
 }
@@ -802,7 +858,9 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
     unsigned color = [model[@"color"] unsignedIntValue];
     UIColor *tint = [UIColor colorWithRed:(color>>24)/255. green:((color>>16)&255)/255. blue:((color>>8)&255)/255. alpha:(color&255)/255.];
     self.tintHeader = [model[@"tintHeader"] boolValue];
-    self.watchTitle = [model[@"watchTitle"] boolValue];
+    self.notifyTitle = [model[@"watchTitle"] boolValue];
+    self.leadingTitle = [model[@"leadingTitle"] isKindOfClass:NSString.class] ? model[@"leadingTitle"] : nil;
+    self.watchTitle = self.notifyTitle || self.leadingTitle.length;
     BOOL tintChanged = ![self.view.tintColor isEqual:tint];
     if (tintChanged) {
         self.view.tintColor = tint;
@@ -1031,7 +1089,8 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
                     UIButton *custom = (UIButton *)button.customView;
                     if (![custom.tintColor isEqual:color]) custom.tintColor = color;
                     UIButtonConfiguration *config = custom.configuration;
-                    if (config && ![config.baseForegroundColor isEqual:color]) {
+                    if (config && (![config.baseForegroundColor isEqual:color] ||
+                            (config.image.isSymbolImage && config.image.renderingMode != UIImageRenderingModeAlwaysOriginal))) {
                         config.baseForegroundColor = color;
                         if (config.image.isSymbolImage)
                             config.image = [config.image imageWithTintColor:color renderingMode:UIImageRenderingModeAlwaysOriginal];
@@ -1081,7 +1140,7 @@ void nsh_table_update(NSHListHost *host,const uint8_t *bytes,size_t length) {
     [host attach];
     [host.controller update:model];
     __weak NSHListHost *weak = host;
-    dispatch_async(dispatch_get_main_queue(), ^{ [weak syncHeaderTint]; });
+    dispatch_async(dispatch_get_main_queue(), ^{ [weak syncHeaderTint]; [weak.controller syncLeadingTitle:NO]; });
 }
 void nsh_table_detach(NSHListHost *host) {
     host.controller.emit = NULL;
