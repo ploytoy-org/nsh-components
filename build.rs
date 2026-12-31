@@ -38,9 +38,11 @@ fn main() {
     let root = Path::new(file!()).parent().unwrap();
     println!("cargo:rerun-if-changed=src/ui/native_select/Select.h");
     println!("cargo:rerun-if-changed=src/ui/native_sheet.h");
+    println!("cargo:rerun-if-changed=src/ui/nav_header.h");
     for (name, path) in [
         ("nsh_toast", "src/ui/toast/swipe.m"),
         ("nsh_banner", "src/ui/native_toast/Banner.m"),
+        ("nsh_nav_header", "src/ui/nav_header.m"),
         ("nsh_sheet", "src/ui/native_sheet.m"),
         ("nsh_table", "src/ui/native_list/table.m"),
         ("nsh_basic", "src/ui/native_list/basic.m"),

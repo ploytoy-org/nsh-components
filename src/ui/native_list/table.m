@@ -1,4 +1,5 @@
 #import "../native_select/Select.h"
+#import "../nav_header.h"
 
 typedef void (*NSHListEmit)(void *, const uint8_t *, size_t);
 static BOOL NSHListCanHighlight(NSDictionary *row) {
@@ -1055,12 +1056,6 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
 @end
 
 // 只从本组件的响应链找所属页面，不接管宿主导航代理。
-// 仅同步列表主动创建的返回项，保留宿主已配置的按钮。
-@interface NSHListBackItem : UIBarButtonItem
-@end
-@implementation NSHListBackItem
-@end
-
 @interface NSHListHost : UIView
 @property(nonatomic,strong) NSHListController *controller;
 @property(nonatomic,assign) BOOL plain;
@@ -1173,62 +1168,11 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
 - (void)syncHeaderTint {
     if (!self.controller.emit) return;
     UIViewController *page = [self navigationContentController];
-    UINavigationItem *item = page.navigationItem;
-    if (!item) return;
-    if (@available(iOS 26.0, *)) {
-        if (!self.controller.tintHeader) return;
-        UIColor *color = self.controller.collectionView.tintColor;
-        UINavigationBar *bar = page.navigationController.navigationBar;
-        // UIKit 在推入时缓存返回项的外观。主题变化时重新提供已着色的返回项。
-        for (UINavigationItem *target in (bar.topItem == item && bar.backItem ? @[item, bar.backItem] : @[item])) {
-            UIBarButtonItem *back = target.backBarButtonItem;
-            if (back && (![back isKindOfClass:NSHListBackItem.class] || [back.tintColor isEqual:color])) continue;
-            if (!back && target != item) continue;
-            NSHListBackItem *next = [[NSHListBackItem alloc] initWithTitle:target.backButtonTitle style:UIBarButtonItemStylePlain target:nil action:nil];
-            next.tintColor = color;
-            target.backBarButtonItem = next;
-        }
-        for (NSArray *items in @[item.leftBarButtonItems ?: @[], item.rightBarButtonItems ?: @[]]) {
-            for (UIBarButtonItem *button in items) {
-                if (![button.tintColor isEqual:color])
-                    button.tintColor = color;
-                // 图标加文字的导航项使用自定义 UIButton，单独设置前景色。
-                if ([button.customView isKindOfClass:UIButton.class]) {
-                    UIButton *custom = (UIButton *)button.customView;
-                    if (![custom.tintColor isEqual:color]) custom.tintColor = color;
-                    UIButtonConfiguration *config = custom.configuration;
-                    if (config && (![config.baseForegroundColor isEqual:color] ||
-                            (config.image.isSymbolImage && config.image.renderingMode != UIImageRenderingModeAlwaysOriginal))) {
-                        config.baseForegroundColor = color;
-                        if (config.image.isSymbolImage)
-                            config.image = [config.image imageWithTintColor:color renderingMode:UIImageRenderingModeAlwaysOriginal];
-                        custom.configuration = config;
-                    }
-                }
-            }
-        }
-    } else if (self.controller.tintHeader || self.controller.notifyTitle) {
-        // iOS 26 以下图文导航项使用 plainButtonConfiguration，默认带 12 pt 左侧内边距。
-        // 去掉多余左缩进，使展开态图标与折叠态标准图片按钮及下方内容左缘对齐。
-        BOOL updated = NO;
-        for (UIBarButtonItem *button in item.leftBarButtonItems ?: @[]) {
-            if (![button.customView isKindOfClass:UIButton.class]) continue;
-            UIButton *custom = (UIButton *)button.customView;
-            UIButtonConfiguration *config = custom.configuration;
-            if (!config || !config.image || !config.title.length) continue;
-            NSDirectionalEdgeInsets insets = config.contentInsets;
-            if (insets.leading > 1.0) {
-                insets.leading = 0.5;
-                config.contentInsets = insets;
-                custom.configuration = config;
-                [custom sizeToFit];
-                updated = YES;
-            }
-        }
-        if (updated) {
-            [page.navigationController.navigationBar setNeedsLayout];
-        }
-    }
+    if (!page) return;
+    NSHSyncNavigationHeaderTint(page,
+                                self.controller.collectionView.tintColor,
+                                self.controller.tintHeader,
+                                self.controller.tintHeader || self.controller.notifyTitle);
 }
 - (void)didMoveToWindow {
     [super didMoveToWindow];

@@ -25,6 +25,7 @@ fn macos_components(c: &nsh_platform_macos::Components) {
 #[nsh_core::element::native_components(ios)]
 fn ios_components(c: &nsh_platform_ios::Components) {
     ui::system_controls::register_ios(c);
+    ui::nav_header::register_ios(c);
     ui::native_toast::register_ios(c);
     ui::native_sheet::register_ios(c);
     ui::native_select::register_ios(c);

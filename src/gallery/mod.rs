@@ -12,7 +12,7 @@ pub use catalog::CATALOG;
 
 use crate::{
     theme::{self, theme},
-    ui::{self, ListAction, ListModel, ListRow, ListSection},
+    ui::{self, ListAction, ListModel, ListRow, ListSection, NavPageExt},
 };
 use nsh_core::{element::color, platform::Os, prelude::*};
 
@@ -55,6 +55,7 @@ impl Header {
                     s
                 }
             })
+            .tint_header()
     }
 }
 
@@ -168,7 +169,7 @@ pub(super) fn detail_scroll(
 
 /// 这些页面本身内部全屏管理滚动或分栏，外层不额外包 `scroll()`，也不开启透明导航栏重叠。
 pub(super) fn is_fill_page(key: &str) -> bool {
-    matches!(key, "native-list" | "resizable-panel-group")
+    matches!(key, "native-list" | "resizable-panel-group" | "tab-bar")
 }
 
 /// 返回单个组件示例页面，可直接嵌入宿主视图或二级导航中。
@@ -181,6 +182,9 @@ pub fn page(key: &str) -> AnyElement {
     }
     if key == "resizable-panel-group" {
         return pages::resizable_panel_group::render().into_element();
+    }
+    if key == "tab-bar" {
+        return pages::tab_bar::render().into_element();
     }
     if key == "about" {
         return sections::about_page().into_element();
@@ -350,7 +354,9 @@ fn navigation_list(
     ui::native_list_with_options(
         model,
         false,
-        ui::NativeListOptions::default().navigation_page(),
+        ui::NativeListOptions::default()
+            .navigation_page()
+            .tint_header(),
         on,
     )
 }

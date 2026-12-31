@@ -58,6 +58,16 @@ fn scroll_touch_delay_keeps_the_upstream_builder() {
 }
 
 #[test]
+fn nav_header_tint_keeps_the_upstream_builder() {
+    use nsh_components::{base, core::prelude::*, ui::NavPageExt};
+    let _: fn() -> AnyElement = ui::nav_header_tint;
+    let _: nsh_components::core::element::NavPage = base::nav_page()
+        .title("页面")
+        .tint_header()
+        .child(text("内容"));
+}
+
+#[test]
 fn custom_haptics_use_the_public_component_api() {
     use nsh_components::haptics;
     let _: fn(haptics::Haptic) = haptics::play;

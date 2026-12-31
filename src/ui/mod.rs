@@ -200,6 +200,8 @@ pub mod native_dialog;
 pub use native_dialog::*;
 pub mod native_list;
 pub use native_list::*;
+pub mod nav_header;
+pub use nav_header::*;
 #[cfg(target_os = "android")]
 mod android_drawable;
 pub mod native_select;

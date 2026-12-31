@@ -512,6 +512,7 @@ pub(in crate::gallery) fn screens(root: nsh_core::element::NavPage) -> Vec<AnyEl
         .child(controls)
         .child(dynamic(move || {
             let mut options = ui::NativeListOptions::default()
+                .tint_header()
                 .demo_feedback(feedback)
                 .separator_inset_right(move || px(if flush_right.get() { 0. } else { 16. }))
                 .delays_content_touches(delays)

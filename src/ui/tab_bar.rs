@@ -235,6 +235,12 @@ pub fn TabBar(props: TabBarProps, cx: Scope<TabBarEvent>) -> impl IntoElement {
             .px_2()
             .py(px(6.))
             .gap_1()
+            // 阻止推入导航页中的横向拖动手势穿透到 iOS 26 全屏内容侧滑返回。
+            .when(cfg!(target_os = "ios"), |v| {
+                v.claim_touches(TouchClaim::on_pan(
+                    nsh_core::PanActivation::default().active_offset_x(px(2.)),
+                ))
+            })
             .children(entries.into_iter().enumerate().map(|(i, item)| {
                 fallback_tab_item(
                     i as u32,
