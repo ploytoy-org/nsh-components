@@ -25,7 +25,7 @@ fn settings() -> impl IntoElement {
 - `ListRow::new("save", "保存设置").button()` 使用主题色居中文字，`.button_leading()` 靠起始侧。两者都是 Action 行，点击发送 Press，禁用时不触发。默认不参与编辑多选，可在按钮方法后调用 `.selectable(true)`。对齐方式由 `ListButtonAlignment` 表示。
 - `ListRow::new("query", "搜索笔记").search(&query)` 在 iOS 原生列表使用 UISearchTextField，标题用作占位符和辅助功能标签。Basic 回退单行输入。按稳定 ID 处理 Input 事件，更新该行的 value。直接构造 ListRow 时可用 `..Default::default()` 补齐 search 和 button_alignment。
 - 全页主列表可通过 `native_list_with_options` 传入 `NativeListOptions::default().large_title_collapsed(collapsed).tint_header()`。在 iOS 上，`collapsed` 是初值为 false 的 `Signal<bool>`，可据此隐藏折叠时的快捷操作。`tint_header()` 让 iOS 26 导航页两侧按钮与组件创建的系统返回项跟随主题色。旧版 iOS 仍使用导航栏本身的 tint。嵌入式列表默认不改导航项。
-- iOS 编辑多选保留系统手势。选择圈单指跨行拖动时，抬手按起点和终点补齐区间，跳过禁用或不可选行。卡片保持系统点选。同一轮的变更按行 ID 合并，宿主仍逐行接收 Select 并更新 selected。
+- iOS 普通列表的跨行拖选、折返和边缘滚动由 UIKit 处理。以系统实际选中的行为准，抬手时不再按起点和终点推算选区。卡片保持系统点选。同一轮的变更按稳定行 ID 合并，宿主在一次响应式批处理中逐行接收 Select 并更新 selected。
 
 ## Gallery 操作入口
 
@@ -142,5 +142,7 @@ Basic 在普通模式下确认轻点后，行背景保持高亮 65 毫秒，再�
 ## 验证
 
 运行 `cargo test --features gallery --test lists`，检查稳定 ID、多选、禁用、菜单覆盖、过期事件及无头示例导航。运行 `cargo +nightly check --features gallery --target aarch64-apple-ios-sim` 检查 iOS 编译。
+
+在 iOS 上用至少三屏的分组列表验收。由首行选择圈快速拖到底缘，停留到末行被选中。从正文快速滑回顶部，等待至少 8 秒，核对选中数、可见行和进程状态。再验证反向取消、途中折返和正文滚动。安全区由滚动容器处理，单元格和内容视图应保持按内容自适应，经过上下边缘时同一行的高度不应跟随遮挡范围增长。
 
 设备验收仍需检查侧滑取消后再次返回、Sheet 内推入、键盘与滚动、重复挂载、系统字体、暗色及控件复用。示例覆盖颜色面板、主题菜单、操作菜单和滚轮选择。Basic 列表按普通分组布局渲染，适用于设置页。

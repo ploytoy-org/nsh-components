@@ -37,7 +37,10 @@ impl NativeComponent for Table {
     }
 
     fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
-        if name == "model"
+        // 导航项在大标题切换时可能被替换。让宿主在布局时同步按钮颜色，不刷新列表。
+        if name == "collapsed" {
+            self.view.setNeedsLayout();
+        } else if name == "model"
             && let Some(v) = value
         {
             let data = v.to_string();
@@ -203,10 +206,13 @@ pub(super) fn table(
         }
         if v.as_array().is_some_and(|a| a.len() == 2) && v[0] == "selection" {
             if let Some(changes) = v[1].as_object() {
-                for (key, value) in changes {
-                    send(key, ListAction::Select(value == true));
-                }
-                revision.update(|n| *n = n.wrapping_add(1));
+                // 同一批 UIKit 回调只刷新一次受控列表与导航栏。
+                nsh_core::element::batch(|| {
+                    for (key, value) in changes {
+                        send(key, ListAction::Select(value == true));
+                    }
+                    revision.update(|n| *n = n.wrapping_add(1));
+                });
             }
             return;
         }
@@ -270,6 +276,9 @@ pub(super) fn table(
             native("nsh-components/list")
                 .flex_1()
                 .prop("model", snapshot)
+                .prop("collapsed", move || {
+                    json!(collapsed.map(|state| state.get()))
+                })
                 .on_native_event(receive),
         )
         .child(dynamic(move || {

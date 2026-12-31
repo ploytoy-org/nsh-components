@@ -1,5 +1,4 @@
 #import "../native_select/Select.h"
-#import <UIKit/UIGestureRecognizerSubclass.h>
 
 typedef void (*NSHListEmit)(void *, const uint8_t *, size_t);
 static BOOL NSHListCanHighlight(NSDictionary *row) {
@@ -106,28 +105,6 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
     return accessory;
 }
 
-// 只观察选择圈上的单指轨迹，不识别手势，也不抢占 UIKit 的拖选、滚动和自动滚屏。
-@interface NSHListRangeObserver : UIGestureRecognizer
-@property(nonatomic,copy) BOOL (^beginRange)(CGPoint);
-@property(nonatomic,copy) void (^finishRange)(CGPoint);
-@end
-@implementation NSHListRangeObserver
-- (BOOL)canBePreventedByGestureRecognizer:(UIGestureRecognizer *)other { return NO; }
-- (BOOL)canPreventGestureRecognizer:(UIGestureRecognizer *)other { return NO; }
-- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
-    [super touchesBegan:touches withEvent:event];
-    if (self.numberOfTouches != 1 || !self.beginRange([touches.anyObject locationInView:self.view]))
-        self.state = UIGestureRecognizerStateFailed;
-}
-- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
-    self.finishRange([touches.anyObject locationInView:self.view]);
-    self.state = UIGestureRecognizerStateFailed;
-}
-- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
-    self.state = UIGestureRecognizerStateFailed;
-}
-@end
-
 @interface NSHListController : UIViewController <UICollectionViewDelegate, UITextViewDelegate, UITextFieldDelegate, UIGestureRecognizerDelegate>
 @property(nonatomic,strong) UICollectionView *collectionView;
 @property(nonatomic,strong) NSHashTable<UIButton *> *selectTriggers;
@@ -151,8 +128,6 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
 @property(nonatomic,assign) BOOL notifyActivation;
 @property(nonatomic,assign) BOOL watchTitle;
 @property(nonatomic,assign) BOOL tintHeader;
-@property(nonatomic,copy) NSString *rangeAnchor;
-@property(nonatomic,assign) BOOL rangeSelecting;
 @property(nonatomic,assign) BOOL collapsed;
 @property(nonatomic,strong) NSMutableDictionary<NSString *, NSNumber *> *selectionDelta;
 @end
@@ -475,6 +450,10 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
         content.secondaryTextProperties.numberOfLines = 2;
     }
     cell.contentConfiguration = content;
+    // 滚动容器已处理安全区。行跨过导航栏或底部时，不能把遮挡高度再计入自适应行高，
+    // 否则同一行会随偏移不断改变尺寸，触发 UICollectionView 递归布局。
+    cell.insetsLayoutMarginsFromSafeArea = NO;
+    cell.contentView.insetsLayoutMarginsFromSafeArea = NO;
     return cell;
 }
 - (void)loadView {
@@ -539,11 +518,6 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(keyboardFrameChanged:) name:name object:nil];
     }
     __weak typeof(self) weak = self;
-    NSHListRangeObserver *observer = [NSHListRangeObserver new];
-    observer.delaysTouchesEnded = NO;
-    observer.beginRange = ^BOOL(CGPoint point) { return [weak beginRange:point]; };
-    observer.finishRange = ^(CGPoint point) { [weak finishRange:point]; };
-    [self.collectionView addGestureRecognizer:observer];
     self.source = [[NSHListData alloc] initWithCollectionView:self.collectionView
         cellProvider:^UICollectionViewCell *(__unused UICollectionView *list, NSIndexPath *path, NSString *key) {
             return [weak cell:key path:path];
@@ -669,7 +643,7 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
     }
 }
 - (void)scrollViewDidScroll:(UIScrollView *)scrollView {
-    if (!self.watchTitle || !self.emit || !scrollView.window) return;
+    if (!self.watchTitle || self.collectionView.isEditing || !self.emit || !scrollView.window) return;
     UINavigationBar *bar = self.navigationController.navigationBar;
     if (!bar || !bar.prefersLargeTitles) return;
     // 使用可见内容相对安全区的偏移；大标题展开和回弹时都在起点。
@@ -694,39 +668,6 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
 }
 - (BOOL)collectionView:(UICollectionView *)list shouldBeginMultipleSelectionInteractionAtIndexPath:(NSIndexPath *)path {
     return list.isEditing && [self collectionView:list shouldHighlightItemAtIndexPath:path];
-}
-- (BOOL)beginRange:(CGPoint)point {
-    UICollectionView *list = self.collectionView;
-    if (!list.isEditing || self.cards) return NO;
-    NSIndexPath *path = [list indexPathForItemAtPoint:point];
-    if (!path || ![self collectionView:list shouldSelectItemAtIndexPath:path]) return NO;
-    CGRect frame = [list layoutAttributesForItemAtIndexPath:path].frame;
-    CGFloat leading = list.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft
-        ? CGRectGetMaxX(frame) - point.x : point.x - CGRectGetMinX(frame);
-    if (leading < 0 || leading > 50) return NO;
-    self.rangeAnchor = [self.source itemIdentifierForIndexPath:path];
-    self.rangeSelecting = ![list.indexPathsForSelectedItems containsObject:path];
-    return self.rangeAnchor != nil;
-}
-- (void)finishRange:(CGPoint)point {
-    UICollectionView *list = self.collectionView;
-    if (!self.rangeAnchor || !list.isEditing || list.isDragging) return;
-    NSIndexPath *end = [list indexPathForItemAtPoint:point];
-    NSString *last = end ? [self.source itemIdentifierForIndexPath:end] : nil;
-    if (!last || [last isEqual:self.rangeAnchor]) return;
-    // 快速抬手时 UIKit 可能没有处理最后一次移动。按稳定 ID 补齐最终区间，保留折返后的区间外状态。
-    NSArray *keys = self.source.snapshot.itemIdentifiers;
-    NSUInteger a = [keys indexOfObject:self.rangeAnchor], b = [keys indexOfObject:last];
-    if (a == NSNotFound || b == NSNotFound) return;
-    NSSet *selected = [NSSet setWithArray:list.indexPathsForSelectedItems ?: @[]];
-    for (NSUInteger i = MIN(a,b); i <= MAX(a,b); i++) {
-        NSIndexPath *path = [self.source indexPathForItemIdentifier:keys[i]];
-        if (!path || [selected containsObject:path] == self.rangeSelecting ||
-            ![self collectionView:list shouldSelectItemAtIndexPath:path]) continue;
-        if (self.rangeSelecting) [list selectItemAtIndexPath:path animated:NO scrollPosition:UICollectionViewScrollPositionNone];
-        else [list deselectItemAtIndexPath:path animated:NO];
-        [self selectionChanged:path checked:self.rangeSelecting];
-    }
 }
 // 同一次拖动可能在一帧内跨过多行。合并 UIKit 回调，避免每行都触发整表序列化及标题布局。
 - (void)flushSelection {
@@ -836,6 +777,25 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
     if (refreshing) [control beginRefreshing];
     else [control endRefreshing];
 }
+// 新列表接管导航栏或从编辑态返回时，UIKit 可能仍保留之前的折叠状态。
+- (void)restoreLargeTitleAtTop {
+    __weak typeof(self) weak = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UICollectionView *list = weak.collectionView;
+        if (!weak.watchTitle || !list.window || list.isEditing || list.isTracking || list.isDecelerating) return;
+        [list layoutIfNeeded];
+        if (list.contentOffset.y > -list.adjustedContentInset.top + 0.5) return;
+        UINavigationBar *bar = weak.navigationController.navigationBar;
+        if (!bar.prefersLargeTitles || bar.topItem.largeTitleDisplayMode != UINavigationItemLargeTitleDisplayModeAlways) return;
+        [UIView performWithoutAnimation:^{
+            // 高度改变后若刚好停在折叠临界点，UIKit 不会收到滚动通知。
+            CGPoint top = CGPointMake(list.contentOffset.x, -list.adjustedContentInset.top);
+            [list setContentOffset:CGPointMake(top.x, top.y - 1) animated:NO];
+            [bar sizeToFit];
+            [list setContentOffset:CGPointMake(top.x, -list.adjustedContentInset.top) animated:NO];
+        }];
+    });
+}
 - (void)update:(NSDictionary *)model {
     self.notifyActivation = [model[@"notifyActivation"] boolValue];
     self.overrideUserInterfaceStyle = [model[@"dark"] boolValue] ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
@@ -861,29 +821,11 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
     if (editing != self.collectionView.isEditing) {
         [self.collectionView endEditing:YES];
         self.selectionDelta = nil;
-        self.rangeAnchor = nil;
         self.collectionView.editing = editing;
         if (!editing) {
             BOOL restoreTop = self.collectionView.contentOffset.y <= -self.collectionView.adjustedContentInset.top + 0.5;
             [self syncScrollInsets];
-            // 在系统完成小标题到大标题的布局切换后重新对齐顶部，已滚动的列表保留位置。
-            if (restoreTop && self.watchTitle) {
-                __weak typeof(self) weak = self;
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    UICollectionView *list = weak.collectionView;
-                    if (!list.window || list.isEditing || list.isTracking || list.isDecelerating) return;
-                    [list layoutIfNeeded];
-                    UINavigationBar *bar = weak.navigationController.navigationBar;
-                    if (!bar.prefersLargeTitles || bar.topItem.largeTitleDisplayMode != UINavigationItemLargeTitleDisplayModeAlways) return;
-                    [UIView performWithoutAnimation:^{
-                        // 高度改变后若刚好停在折叠临界点，UIKit 不会收到滚动通知。
-                        CGPoint top = CGPointMake(list.contentOffset.x, -list.adjustedContentInset.top);
-                        [list setContentOffset:CGPointMake(top.x, top.y - 1) animated:NO];
-                        [bar sizeToFit];
-                        [list setContentOffset:CGPointMake(top.x, -list.adjustedContentInset.top) animated:NO];
-                    }];
-                });
-            }
+            if (restoreTop && self.watchTitle) [self restoreLargeTitleAtTop];
         }
     }
     NSDiffableDataSourceSnapshot *snapshot = [NSDiffableDataSourceSnapshot new];
@@ -985,9 +927,9 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
             }
         }
     }
-    if (structural) self.rangeAnchor = nil;
     if (structural || reload.count || snapshot.reloadedSectionIdentifiers.count)
         [self.source applySnapshot:snapshot animatingDifferences:NO];
+    if (structural && self.watchTitle && !editing && previous.numberOfItems) [self restoreLargeTitleAtTop];
     if (editing || self.opened || (self.tapped && !NSHListCanHighlight(rows[self.tapped]))) self.tapped = nil;
     [self restore];
 }
@@ -1084,6 +1026,18 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
             for (UIBarButtonItem *button in items) {
                 if (![button.tintColor isEqual:color])
                     button.tintColor = color;
+                // 图标加文字的导航项使用自定义 UIButton，单独设置前景色。
+                if ([button.customView isKindOfClass:UIButton.class]) {
+                    UIButton *custom = (UIButton *)button.customView;
+                    if (![custom.tintColor isEqual:color]) custom.tintColor = color;
+                    UIButtonConfiguration *config = custom.configuration;
+                    if (config && ![config.baseForegroundColor isEqual:color]) {
+                        config.baseForegroundColor = color;
+                        if (config.image.isSymbolImage)
+                            config.image = [config.image imageWithTintColor:color renderingMode:UIImageRenderingModeAlwaysOriginal];
+                        custom.configuration = config;
+                    }
+                }
             }
         }
     }
