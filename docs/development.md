@@ -2,15 +2,15 @@
 
 ## 准备与启动
 
-库开发需要支持 Edition 2024 的 Rust 工具链。示例以 [NSH CLI 0.11.1](https://github.com/longbridge/nsh) 和 [nsh-build 0.1.0](https://github.com/ploytoy-org/nsh-build) 为基线。移动端使用 Rust nightly。只构建库时无需安装移动端 SDK、JS 工具链或检出其他业务仓库。
+库开发需要支持 Edition 2024 的 Rust 工具链。示例以 [NSH CLI 0.12.0](https://github.com/longbridge/nsh) 和 [nsh-build 0.1.3](https://github.com/ploytoy-org/nsh-build) 为基线。移动端使用 Rust nightly。只构建库时无需安装移动端 SDK、JS 工具链或检出其他业务仓库。
 
 以下命令从仓库根目录执行。唯一示例应用位于 `examples/gallery`，移动端使用自有 Xcode 和 Gradle 工程，桌面（Windows、macOS、Linux）和 Web 由 `nsh-build` 转发官方 NSH CLI。
 
-## NSH 0.11 依赖
+## NSH 0.12 依赖
 
 [上游修复 #6855](https://github.com/longbridge/nsh/issues/6855) 已包含在 crates.io 的 `nsh-platform-ios 0.11.0` 中。升级到 0.11 的应用可以移除原有的 iOS 18 导航栏补丁。
 
-组件库直接使用 [nsh-ui 0.2.0 的官方提交](https://github.com/native-shell/nsh-ui/commit/a76fd460eb052afaca003ace4aa7ac48a66b3372)，与应用共享同一套 NSH 0.11 类型。首次构建需要访问 GitHub。发布到 crates.io 前需确认兼容版本已发布并切换到注册表依赖。`ui::tabs()` 在 nsh-base 上独立实现水平选项卡，`ui::nsh_tabs()` 保留上游实现。Gallery 和本库默认主题已设置 `dialog-from-press` 为 0。直接使用上游主题的宿主可调用 `tokens.set_number("dialog-from-press", 0.)`。
+组件库直接使用 [nsh-ui 0.3.0 的官方提交](https://github.com/native-shell/nsh-ui/commit/6f92c7bf5582f8a14d6c9b4dbf6ef8d1f37c9c44)，与应用共享同一套 NSH 0.12 类型。首次构建需要访问 GitHub。发布到 crates.io 前需确认兼容版本已发布并切换到注册表依赖。`ui::tabs()` 在 nsh-base 上独立实现水平选项卡，`ui::nsh_tabs()` 保留上游实现。Gallery 和本库默认主题已设置 `dialog-from-press` 为 0。直接使用上游主题的宿主可调用 `tokens.set_number("dialog-from-press", 0.)`。
 
 升级 NSH CLI 后，使用支持 `upgrade` 的 nsh-build 核对两个自有工程并同步版本记录。该操作不会更新 Cargo 依赖。
 
@@ -90,7 +90,7 @@ nsh-build --project-root examples/gallery package linux -- --out dist/desktop
 
 ### Web 运行与打包
 
-Web 由支持 `web` 平台的 `nsh-build` 转发官方 NSH CLI。首次使用时给当前 Rust nightly 安装 WebAssembly 目标。NSH 0.11.1 构建 Gallery 的 `zstd-sys` 时还需要 `llvm-ar`。如果 macOS 上的 `command -v llvm-ar` 没有输出，可复用 Android NDK 自带的工具。以下示例使用本项目的 NDK 版本，把目录追加到当前终端的 PATH，保留系统 Clang 的优先级。
+Web 由支持 `web` 平台的 `nsh-build` 转发官方 NSH CLI。首次使用时给当前 Rust nightly 安装 WebAssembly 目标。NSH 0.12.0 构建 Gallery 的 `zstd-sys` 时还需要 `llvm-ar`。如果 macOS 上的 `command -v llvm-ar` 没有输出，可复用 Android NDK 自带的工具。以下示例使用本项目的 NDK 版本，把目录追加到当前终端的 PATH，保留系统 Clang 的优先级。
 
 ```sh
 rustup target add --toolchain nightly wasm32-unknown-unknown
@@ -131,7 +131,7 @@ Android 默认在 `examples/gallery/dist/android/local/` 导出通用 `app-relea
 (cd examples/gallery && nsh run --target ios)
 ```
 
-第一条生成应用描述和资源，不能证明最终链接或界面交互正确。第二条在桌面运行，也可使用 `nsh-build --project-root examples/gallery dev`。第三条在 NSH 0.11.1 使用 iOS 模拟器。官方 CLI 使用自己的构建流程，验证自有工程时请走 nsh-build 或 IDE。切换构建方式前等待上一轮结束，避免同时生成同一应用的描述文件。
+第一条生成应用描述和资源，不能证明最终链接或界面交互正确。第二条在桌面运行，也可使用 `nsh-build --project-root examples/gallery dev`。第三条在 NSH 0.12.0 使用 iOS 模拟器。官方 CLI 使用自己的构建流程，验证自有工程时请走 nsh-build 或 IDE。切换构建方式前等待上一轮结束，避免同时生成同一应用的描述文件。
 
 启动后检查窗口出现「组件示例」，进入 Switch 后点击 SM，检查 MD 和 LG 同步切换，返回后可再次进入，切换系统明暗外观后文字仍可读。
 

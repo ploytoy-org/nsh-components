@@ -34,7 +34,7 @@ pub struct TabBarProps {
     /// 预留配置：向下滚动时自动最小化收起底栏。
     ///
     /// 说明：iOS 26 的自动滚动收起依赖控制器级 `UITabBarController.tabBarMinimizeBehavior`，
-    /// 当前 NSH `0.11.1` 内置 `mobile::TabBar` 封装的是独立 `UITabBar` 视图，暂不原生支持该行为。
+    /// 当前 NSH `0.12.0` 内置 `mobile::TabBar` 封装的是独立 `UITabBar` 视图，暂不原生支持该行为。
     /// 此配置位提前保留，待上游或平台桥接支持后调用方可零改动开启。
     #[prop(default)]
     pub minimize_on_scroll: Prop<bool>,

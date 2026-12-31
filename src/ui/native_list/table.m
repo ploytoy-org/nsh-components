@@ -135,6 +135,7 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
 @property(nonatomic,assign) BOOL notifyActivation;
 @property(nonatomic,assign) BOOL watchTitle;
 @property(nonatomic,assign) BOOL notifyTitle;
+@property(nonatomic,assign) BOOL reportedTitle;
 @property(nonatomic,weak) UILabel *fadingTitle;
 @property(nonatomic,copy) NSString *leadingTitle;
 @property(nonatomic,assign) BOOL tintHeader;
@@ -658,7 +659,10 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
     // 返回列表时，导航转场期间跳过的更新需要按当前栏高重新核对。
-    [self syncLargeTitle:NO];
+    self.reportedTitle = NO;
+    // UIKit 在 viewDidAppear 内仍可能持有刚结束的转场协调器。
+    __weak typeof(self) weak = self;
+    dispatch_async(dispatch_get_main_queue(), ^{ [weak syncLargeTitle:NO]; });
 }
 - (void)syncLeadingTitleInBar:(UINavigationBar *)bar animated:(BOOL)animated {
     UIBarButtonItem *item = bar.topItem.leftBarButtonItem;
@@ -731,22 +735,28 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
 - (void)syncLargeTitle:(BOOL)animated {
     if (!self.watchTitle || self.collectionView.isEditing || !self.emit || !self.collectionView.window) return;
     UINavigationBar *bar = self.navigationController.navigationBar;
-    if (!bar.prefersLargeTitles) return;
     // 转场中导航栏可能已经属于另一个页面，不能把它的高度记到当前列表。
     UIViewController *page = self.navigationController.topViewController;
     if (!page.viewIfLoaded || bar.topItem != page.navigationItem || ![self.view isDescendantOfView:page.view]) return;
+    // 返回大标题页时先等转场结束，避免读取前一页的小标题栏高度。
+    BOOL largePage = page.navigationItem.largeTitleDisplayMode == UINavigationItemLargeTitleDisplayModeAlways;
+    if (self.navigationController.transitionCoordinator || CGRectIsEmpty(bar.bounds)) return;
+    if (!bar.prefersLargeTitles && !largePage) return;
     // 滚动回调早于安全区更新，不能把一帧的偏移差当成折叠。以导航栏从
     // 展开高度实际收缩的距离为准，折返时留出迟滞区，避免临界点来回切换。
     CGFloat expanded = [bar sizeThatFits:bar.bounds.size].height;
     CGFloat contraction = expanded - CGRectGetHeight(bar.bounds);
     UIFont *font = bar.largeTitleTextAttributes[NSFontAttributeName] ?: [UIFont preferredFontForTextStyle:UIFontTextStyleLargeTitle compatibleWithTraitCollection:bar.traitCollection];
-    BOOL collapsed = contraction >= font.lineHeight * (self.collapsed ? 0.55 : 0.8);
+    // 宿主仍按小标题布局时，sizeThatFits 与实际高度相等，此时显示的也是小标题。
+    BOOL collapsed = !bar.prefersLargeTitles ||
+        contraction >= font.lineHeight * (self.collapsed ? 0.55 : 0.8);
     BOOL changed = self.collapsed != collapsed;
     self.collapsed = collapsed;
-    // 新建后返回时，宿主可能在折叠状态不变的情况下重新写入完整图文项。
-    // 只在跨越阈值时播放动画和发送事件，重新绑定时静默校准当前项。
+    // 兼容静态图文菜单，响应式页面只订阅下面的状态事件。
     if (self.leadingTitle.length) [self syncLeadingTitleInBar:bar animated:animated && changed];
-    if (!changed || !self.notifyTitle || !self.emit) return;
+    // 新列表可能绑定到仍保留旧值的页面。首次显示（包括返回）回报一次实际状态。
+    if (!self.notifyTitle || !self.emit || (!changed && self.reportedTitle)) return;
+    self.reportedTitle = YES;
     NSData *data = [NSJSONSerialization dataWithJSONObject:@[@"largeTitle", @(collapsed)] options:0 error:nil];
     if (data) self.emit(self.context, data.bytes, data.length);
 }
@@ -899,6 +909,7 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
     UIColor *tint = [UIColor colorWithRed:(color>>24)/255. green:((color>>16)&255)/255. blue:((color>>8)&255)/255. alpha:(color&255)/255.];
     self.tintHeader = [model[@"tintHeader"] boolValue];
     self.notifyTitle = [model[@"watchTitle"] boolValue];
+    if (!self.notifyTitle) self.reportedTitle = NO;
     self.leadingTitle = [model[@"leadingTitle"] isKindOfClass:NSString.class] ? model[@"leadingTitle"] : nil;
     self.watchTitle = self.notifyTitle || self.leadingTitle.length;
     BOOL tintChanged = ![self.view.tintColor isEqual:tint];
@@ -1181,6 +1192,32 @@ void nsh_table_update(NSHListHost *host,const uint8_t *bytes,size_t length) {
     [host.controller update:model];
     __weak NSHListHost *weak = host;
     dispatch_async(dispatch_get_main_queue(), ^{ [weak syncHeaderTint]; [weak.controller syncLargeTitle:NO]; });
+}
+// NSH 在同一批更新结束时才提交导航项。只对同一菜单的布局做动画，
+// 不替换宿主的导航项，也不保留旧菜单的回调。
+void nsh_table_title_changed(NSHListHost *host) {
+    [host setNeedsLayout];
+    if (@available(iOS 26.0, *)) {
+        if (!host.window || !host.controller.notifyTitle || UIAccessibilityIsReduceMotionEnabled()) return;
+        UIViewController *page = [host navigationContentController];
+        __weak UIBarButtonItem *item = page.navigationItem.leftBarButtonItem;
+        NSString *key = item.accessibilityIdentifier;
+        if (!key.length || page.transitionCoordinator || page != page.navigationController.topViewController) return;
+        __weak NSHListHost *weak = host;
+        __weak UIViewController *owner = page;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            UIViewController *current = owner;
+            UINavigationBar *bar = current.navigationController.navigationBar;
+            UIBarButtonItem *next = current.navigationItem.leftBarButtonItem;
+            if (!weak.window || !bar.window || !weak.controller.emit || [weak navigationContentController] != current ||
+                current.transitionCoordinator || bar.topItem != current.navigationItem ||
+                next == item || ![next.accessibilityIdentifier isEqual:key]) return;
+            [weak syncHeaderTint];
+            [UIView animateWithDuration:0.35 delay:0
+                options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState
+                animations:^{ [bar layoutIfNeeded]; } completion:nil];
+        });
+    }
 }
 void nsh_table_detach(NSHListHost *host) {
     host.controller.emit = NULL;

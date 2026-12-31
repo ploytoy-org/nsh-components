@@ -16,7 +16,7 @@ pub fn render() -> impl IntoElement {
         .texts("name", ["nsh-components", "nsh-ui", "nsh-core", "nsh-base"])
         .texts(
             "version",
-            [env!("CARGO_PKG_VERSION"), "0.2.0", "0.11.1", "0.11.1"],
+            [env!("CARGO_PKG_VERSION"), "0.3.0", "0.12.0", "0.12.0"],
         )
         .texts("status", ["就绪", "已接入", "最新", "最新"]);
 

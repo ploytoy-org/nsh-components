@@ -17,6 +17,7 @@ unsafe extern "C" {
         emit: extern "C" fn(*mut c_void, *const u8, usize),
     ) -> *mut UIView;
     fn nsh_table_update(view: &UIView, data: *const u8, len: usize);
+    fn nsh_table_title_changed(view: &UIView);
     fn nsh_table_detach(view: &UIView);
 }
 
@@ -39,7 +40,7 @@ impl NativeComponent for Table {
     fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
         // 导航项在大标题切换时可能被替换。让宿主在布局时同步按钮颜色，不刷新列表。
         if name == "collapsed" {
-            self.view.setNeedsLayout();
+            unsafe { nsh_table_title_changed(&self.view) }
         } else if name == "model"
             && let Some(v) = value
         {
@@ -200,8 +201,11 @@ pub(super) fn table(
     let receive = move |e: &nsh_core::element::NativeEvent| {
         let v = &e.data;
         if v.as_array().is_some_and(|a| a.len() == 2) && v[0] == "largeTitle" {
-            if let Some(state) = collapsed {
-                state.set(v[1] == true);
+            if let Some(state) = collapsed
+                && let Some(value) = v[1].as_bool()
+                && state.get_untracked() != value
+            {
+                state.set(value);
             }
             return;
         }

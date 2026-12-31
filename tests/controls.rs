@@ -97,8 +97,10 @@ fn slider_keyboard_updates_volume() {
     let mut app = render::<Sliders>();
     app.press_key("tab").unwrap();
     app.press_key("right").unwrap();
-    app.wait_for("text:音量 31 · 结束值 30").unwrap();
-    assert_eq!(app.screen().count("text:音量 31 · 结束值 30").unwrap(), 1);
+    // NSH 0.12 的 press_key 包含松键，滑块会在此时提交结束值。
+    app.wait_for("text:音量 31 · 结束值 31").unwrap();
+    app.press_key("left").unwrap();
+    app.wait_for("text:音量 30 · 结束值 30").unwrap();
 }
 
 #[component]

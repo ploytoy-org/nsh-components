@@ -30,15 +30,15 @@ emoji-picker = ["nsh-base/emoji-picker"]
 math = ["nsh-base/math"]
 
 [dependencies]
-nsh-core = "0.11.1"
-nsh-base = { version = "0.11.1", default-features = false }
+nsh-core = "0.12.0"
+nsh-base = { version = "0.12.0", default-features = false }
 tokio = { version = "1", default-features = false, features = ["sync"] }
-# crates.io 的 0.1.0 仍使用 NSH 0.10，固定官方支持 0.11 的提交。
-nsh-ui = { version = "0.2.0", git = "https://github.com/native-shell/nsh-ui", rev = "a76fd460eb052afaca003ace4aa7ac48a66b3372" }
+# crates.io 的 nsh-ui 0.2.x 仍依赖 NSH 0.11，固定兼容 0.12 的官方源码。
+nsh-ui = { version = "0.3.0", git = "https://github.com/native-shell/nsh-ui", rev = "6f92c7bf5582f8a14d6c9b4dbf6ef8d1f37c9c44" }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 libc = "0.2"
-nsh-platform-ios = { version = "0.11.1", default-features = false }
+nsh-platform-ios = { version = "0.12.0", default-features = false }
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSString"] }
 objc2-ui-kit = { version = "0.3", default-features = false, features = ["UILabel", "UIActivityIndicatorView", "UIFont", "NSText", "UISwitch", "UISlider", "UIButton", "UIButtonConfiguration", "UIBackgroundConfiguration", "UIInterface", "UIColor", "UIImage", "UIControl", "UIAction", "UIAccessibility", "UIResponder", "UIView", "UIWindow", "UIScrollView", "objc2-core-foundation", "UIMenuElement", "block2"] }
@@ -46,21 +46,21 @@ objc2-quartz-core = { version = "0.3", default-features = false, features = ["CA
 block2 = "0.6"
 
 [target.'cfg(target_os = "android")'.dependencies]
-nsh-platform-android = { version = "0.11.1", default-features = false }
+nsh-platform-android = { version = "0.12.0", default-features = false }
 ndk-context = "0.1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-nsh-platform-macos = { version = "0.11.1", default-features = false }
+nsh-platform-macos = { version = "0.12.0", default-features = false }
 block2 = "0.6"
 
 [target.'cfg(target_os = "windows")'.dependencies]
-nsh-platform-windows = { version = "0.11.1", default-features = false }
+nsh-platform-windows = { version = "0.12.0", default-features = false }
 windows = { version = "0.62", features = ["Win32_Graphics_Gdi", "Win32_System_ApplicationInstallationAndServicing", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse"] }
 tempfile = { version = "3", default-features = false }
 
 [dev-dependencies]
-nsh-engine = { version = "0.11.1", default-features = false }
-nsh-testing = { version = "0.11.1", default-features = false }
+nsh-engine = { version = "0.12.0", default-features = false }
+nsh-testing = { version = "0.12.0", default-features = false }
 
 [target.'cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))'.dependencies]
 serde_json = "1"

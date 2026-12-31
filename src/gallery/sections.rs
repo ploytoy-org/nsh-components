@@ -398,7 +398,7 @@ pub(super) fn about_page() -> impl IntoElement {
                     .row(ListRow::info("ui", "UI 库", "nsh-components").symbol("cube.box"))
                     .row(ListRow::info("ver", "版本", env!("CARGO_PKG_VERSION")).symbol("tag"))
                     .row(ListRow::info("base", "样式底座", "nsh-ui").symbol("paintbrush"))
-                    .row(ListRow::info("nsh", "底层框架", "NSH 0.11.1").symbol("cpu")),
+                    .row(ListRow::info("nsh", "底层框架", "NSH 0.12.0").symbol("cpu")),
             )
             .section(
                 ListSection::new("env", "运行环境")
