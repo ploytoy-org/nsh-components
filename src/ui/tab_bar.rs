@@ -195,6 +195,36 @@ pub fn TabBar(props: TabBarProps, cx: Scope<TabBarEvent>) -> impl IntoElement {
     if use_native {
         let haptics = props.haptics;
         let selected_index = props.selected_index;
+        if os() == Os::Android {
+            // Android 上 `nsh_core::mobile::tab_bar().hidden(true)` 仅隐藏原生视图内容，
+            // 仍会保留约 80dp 的 Taffy 布局占位；显式切到 `view().hidden()` 让多选底栏或编辑页真正贴底。
+            let items = props.items;
+            let hidden = props.hidden;
+            let label_visibility = props.label_visibility;
+            return dynamic(move || {
+                if hidden.get() {
+                    return view().hidden().into_element();
+                }
+                nsh_core::mobile::tab_bar()
+                    .items(items)
+                    .selected_index(selected_index)
+                    .hidden(false)
+                    .label_visibility(label_visibility)
+                    .on_change(move |index: &u32| {
+                        if selected_index.get_untracked() == *index {
+                            return;
+                        }
+                        if cfg!(any(target_os = "ios", target_os = "android"))
+                            && haptics.get_untracked()
+                        {
+                            crate::haptics::selection();
+                        }
+                        cx.emit(TabBarEvent::Change(*index));
+                    })
+                    .into_element()
+            })
+            .into_element();
+        }
         return nsh_core::mobile::tab_bar()
             .items(props.items)
             .selected_index(selected_index)
