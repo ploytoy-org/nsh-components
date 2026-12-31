@@ -136,6 +136,7 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
 @property(nonatomic,assign) BOOL watchTitle;
 @property(nonatomic,assign) BOOL notifyTitle;
 @property(nonatomic,assign) BOOL reportedTitle;
+@property(nonatomic,assign) CGFloat expandedBarHeight;
 @property(nonatomic,weak) UILabel *fadingTitle;
 @property(nonatomic,copy) NSString *leadingTitle;
 @property(nonatomic,assign) BOOL tintHeader;
@@ -742,12 +743,21 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
     BOOL largePage = page.navigationItem.largeTitleDisplayMode == UINavigationItemLargeTitleDisplayModeAlways;
     if (self.navigationController.transitionCoordinator || CGRectIsEmpty(bar.bounds)) return;
     if (!bar.prefersLargeTitles && !largePage) return;
-    // 滚动回调早于安全区更新，不能把一帧的偏移差当成折叠。以导航栏从
-    // 展开高度实际收缩的距离为准，折返时留出迟滞区，避免临界点来回切换。
-    CGFloat expanded = [bar sizeThatFits:bar.bounds.size].height;
-    CGFloat contraction = expanded - CGRectGetHeight(bar.bounds);
+    // iOS 27.2 从小标题页返回后，sizeThatFits 可能一直返回小标题高度。
+    // 仅用它初始化本页基准，折叠时即使字号变化也不要丢弃实测的展开高度。
+    CGFloat height = CGRectGetHeight(bar.bounds);
+    if (self.expandedBarHeight == 0) {
+        self.expandedBarHeight = [bar sizeThatFits:bar.bounds.size].height;
+    }
+    // 下拉回弹会拉伸导航栏，滚动中偏移和安全区也可能相差一帧。
+    // 只在列表静止于顶部时用真实栏高校准，不记录回弹或转场的中间值。
+    UICollectionView *list = self.collectionView;
+    if (height > self.expandedBarHeight && !list.isTracking && !list.isDecelerating &&
+        fabs(list.contentOffset.y + list.adjustedContentInset.top) < 0.5) {
+        self.expandedBarHeight = height;
+    }
+    CGFloat contraction = self.expandedBarHeight - height;
     UIFont *font = bar.largeTitleTextAttributes[NSFontAttributeName] ?: [UIFont preferredFontForTextStyle:UIFontTextStyleLargeTitle compatibleWithTraitCollection:bar.traitCollection];
-    // 宿主仍按小标题布局时，sizeThatFits 与实际高度相等，此时显示的也是小标题。
     BOOL collapsed = !bar.prefersLargeTitles ||
         contraction >= font.lineHeight * (self.collapsed ? 0.55 : 0.8);
     BOOL changed = self.collapsed != collapsed;
