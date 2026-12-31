@@ -167,9 +167,9 @@ pub(super) fn detail_scroll(
         .into_element()
 }
 
-/// 供示例页（如 `TabBar` 滚动自动隐藏顶栏演示）动态控制所在 `NavPage` 导航栏显隐的上下文信号。
-#[derive(Clone, Copy)]
-pub(super) struct GalleryHeaderHidden(pub(super) Signal<bool>);
+/// 供自管悬浮顶栏的示例页（如 `TabBar` 滚动自动隐藏顶栏演示）调用页面返回动作。
+#[derive(Clone)]
+pub(super) struct GalleryPageBack(pub(super) std::rc::Rc<dyn Fn()>);
 
 /// 这些页面本身内部全屏管理滚动或分栏，外层不额外包 `scroll()`，也不开启透明导航栏重叠。
 pub(super) fn is_fill_page(key: &str) -> bool {
@@ -404,13 +404,15 @@ fn example_pages(
                 // 普通导航栈的详情页独立记录滚动状态，返回时沿用目录原来的颜色。
                 provide_context(ui::SheetHeaderScroll(signal(header == Header::Fixed)));
             }
-            let header_hidden = signal(false);
-            provide_context(GalleryHeaderHidden(header_hidden));
+            let overlay_header = key == "tab-bar";
+            if overlay_header {
+                provide_context(GalleryPageBack(std::rc::Rc::new(close)));
+            }
             let screen = header
                 .page()
                 .key(key.clone())
                 .title(title)
-                .header_visible(move || !header_hidden.get())
+                .header_visible(!overlay_header)
                 .on_dismiss(close)
                 .child(ui::sheet_page_back().on_back(close))
                 .header(gallery_nav_header(title, Some(close), None));

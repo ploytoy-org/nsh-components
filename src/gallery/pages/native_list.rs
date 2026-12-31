@@ -134,7 +134,6 @@ fn initial_list_model() -> ListModel {
             Section::new("note", "备注")
                 .row(Row::new("note", "工作区备注").input("", true).menu(actions)),
         )
-        .section(Section::new("find", "").row(Row::new("search", "搜索").search("")))
         .section(backup)
         .section(
             Section::new("buttons", "按钮")
@@ -290,7 +289,7 @@ pub(in crate::gallery) fn screens(root: nsh_core::element::NavPage) -> Vec<AnyEl
                 }
                 ListAction::Input(v) => {
                     last.set(format!("已更新{title}"));
-                    if matches!(id, "note" | "search") {
+                    if id == "note" {
                         if let Some(r) = m.row_mut(id) {
                             r.value = v;
                         }

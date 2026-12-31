@@ -69,6 +69,26 @@ fn search_and_clear() {
 }
 
 #[test]
+fn search_bar_clear_and_cancel_toggle() {
+    let mut app = mount::<SearchFieldPage>();
+    app.type_text("label:搜索笔记、标签或关键词…", "周报")
+        .unwrap();
+    app.wait_for("当前输入：周报 · 最近提交：尚未提交 · 清除 0 次 · 收起 0 次")
+        .unwrap();
+    // 聚焦状态下点击内联清除按钮可一次清空文本。
+    app.press("label:清除搜索内容").unwrap();
+    app.wait_for("当前输入：空 · 最近提交：尚未提交 · 清除 1 次 · 收起 0 次")
+        .unwrap();
+
+    // 关闭聚焦显示右侧 × 后，再次输入不应展示右侧收起按钮。
+    app.press("text:聚焦时显示右侧 ×（点击关闭）").unwrap();
+    app.wait_for("聚焦时隐藏右侧 ×（点击开启）").unwrap();
+    app.type_text("label:搜索笔记、标签或关键词…", "架构")
+        .unwrap();
+    assert!(app.press("label:收起搜索").is_err());
+}
+
+#[test]
 fn validation() {
     let mut app = mount::<FieldPage>();
     app.type_text("label:通知邮箱", "me@").unwrap();

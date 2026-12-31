@@ -22,7 +22,9 @@ pub(crate) fn available() -> bool {
 }
 
 pub(crate) fn page_scroll(scroll: Scroll) -> Scroll {
-    themed_scroll(scroll, false)
+    // 软键盘展开时，点击滚动容器内的按钮/清除控件应立即响应，而不是先被首击收起键盘吞掉；
+    // 点击空白非交互区域仍会自动收起键盘。
+    themed_scroll(scroll.keyboard_taps(KeyboardTaps::Handled), false)
 }
 
 pub(crate) fn menu_scroll() -> Scroll {
