@@ -391,6 +391,12 @@ API_AVAILABLE(ios(26.0))
     _tabController.delegate = self;
     _tabController.view.backgroundColor = UIColor.clearColor;
     _tabController.view.opaque = NO;
+    if (@available(iOS 17.0, *)) {
+        // 无论 iPhone、iPad 窄窗还是 iPad 宽屏，均强制底栏控制器使用 Compact 底部悬浮胶囊形态
+        // （竖排图标+文字、滚动自动收起为左右双圆球、UITabAccessory 嵌入双圆球之间），
+        // 仅作用于本控制器壳，不影响宿主页面的 Regular 布局特征。
+        _tabController.traitOverrides.horizontalSizeClass = UIUserInterfaceSizeClassCompact;
+    }
     if (@available(iOS 18.0, *)) {
         _tabController.mode = UITabBarControllerModeTabBar;
     }

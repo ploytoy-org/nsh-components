@@ -47,6 +47,7 @@ struct ScrollSample {
 #[derive(Debug, Clone, PartialEq, Props)]
 struct TabBarDemoBodyProps {
     status_bar_hidden: Prop<bool>,
+    has_accessory: Prop<bool>,
     children: Prop<Children>,
 }
 
@@ -55,6 +56,7 @@ fn TabBarDemoBody(props: TabBarDemoBodyProps, cx: Scope<NoEvent>) -> impl IntoEl
     // 同步隐藏状态栏时系统 insets.top 会减小，隐藏期间冻结顶部留白可彻底避免 Scroll 内容跳动；
     // 状态栏可见且发生横竖屏旋转时，自动跟随最新 insets.top。
     let status_bar_hidden = props.status_bar_hidden;
+    let has_accessory = props.has_accessory;
     let stable_top = signal(0.0_f32);
     effect(move || {
         let top = cx.insets().top.0;
@@ -71,7 +73,9 @@ fn TabBarDemoBody(props: TabBarDemoBodyProps, cx: Scope<NoEvent>) -> impl IntoEl
         .pt(move || px(stable_top.get()) + px(12.))
         .pl(move || cx.insets().left + px(16.))
         .pr(move || cx.insets().right + px(16.))
-        .pb(move || cx.insets().bottom + px(120.))
+        .pb(move || {
+            cx.insets().bottom + if has_accessory.get() { px(176.) } else { px(120.) }
+        })
         .gap_4()
         .child(props.children)
 }
@@ -310,6 +314,7 @@ pub fn render() -> impl IntoElement {
         .child(
             tab_bar_demo_body()
                 .status_bar_hidden(status_bar_hidden)
+                .has_accessory(show_accessory)
                 .child(
                     section_desc(
                         "跨平台底部导航栏与顶栏隐藏",
@@ -636,27 +641,23 @@ pub fn render() -> impl IntoElement {
                 _ => {}
             });
 
-        // iOS 原生底栏以及各平台的胶囊回退底栏均以底部绝对定位叠层覆盖在滚动区域之上，
-        // 使滚动内容可自然延伸并透出在胶囊周围与半透明底栏下方；仅 Android 原生 Material 底栏采用流式贴底占位。
-        if cfg!(target_os = "ios") || is_fallback {
-            view()
-                .absolute()
-                .bottom(px(0.))
-                .left(px(0.))
-                .right(px(0.))
-                .when(is_fallback, |v| v.pb_safe_area())
-                .pointer_events(move || {
-                    if hidden.get() {
-                        PointerEvents::None
-                    } else {
-                        PointerEvents::BoxNone
-                    }
-                })
-                .child(bar)
-                .into_element()
-        } else {
-            view().w_full().flex_shrink_0().child(bar).into_element()
-        }
+        // 全部平台（含 Android 原生底栏 + 悬浮附属条）均采用底部绝对定位叠层覆盖在滚动区域之上，
+        // 使滚动内容可自然延伸并透出在半透明附属条与悬浮胶囊周围。
+        view()
+            .absolute()
+            .bottom(px(0.))
+            .left(px(0.))
+            .right(px(0.))
+            .when(is_fallback, |v| v.pb_safe_area())
+            .pointer_events(move || {
+                if hidden.get() {
+                    PointerEvents::None
+                } else {
+                    PointerEvents::BoxNone
+                }
+            })
+            .child(bar)
+            .into_element()
     });
 
     view()

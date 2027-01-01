@@ -1,17 +1,18 @@
 //! 跨平台底部导航栏与底栏附属条（如迷你播放器 / 后台任务状态条）：
-//! - iOS 26+（iPhone 紧凑形态且启用 `minimize_on_scroll` / `search_tab_index` / `accessory` 时）
-//!   走组件库封装的原生 `UITabBarController` 桥接：完整支持 `tabBarMinimizeBehavior = OnScrollDown`、
-//!   `UISearchTab`（展开合入胶囊或独立圆球、滚动自动拆为左右双圆球）及 `UITabAccessory`（展开位于底栏上方、
+//! - iOS / iPadOS 26+（启用 `minimize_on_scroll` / `search_tab_index` / `accessory` 时）
+//!   走组件库封装的原生 `UITabBarController` 桥接（强制 `Compact` 底部悬浮胶囊形态，覆盖 iPhone、
+//!   iPad 窄窗与 iPad 宽屏）：完整支持 `tabBarMinimizeBehavior = OnScrollDown`、`UISearchTab`
+//!   （展开合入胶囊或独立圆球、滚动自动拆为左右双圆球）及 `UITabAccessory`（展开位于底栏上方、
 //!   收起时自动平滑嵌入双圆球之间）；
-//! - 其他移动端（iOS 15~18、iPad、Android 或未启用上述增强的 iOS 26+）默认直接使用 NSH 原生
-//!   `nsh_core::mobile::TabBar`，有 `accessory` 时自动在底栏上方叠加主题化附属条；
+//! - 其他移动端（iOS 15~18、Android 或未启用上述增强的 iOS 26+）默认直接使用 NSH 原生
+//!   `nsh_core::mobile::TabBar`，有 `accessory` 时自动在底栏上方叠加半透明悬浮附属条；
 //! - 桌面端、Web 端或显式开启 `.fallback(true)` 时，自动回退为主题化悬浮胶囊底栏与附属条。
 
 use crate::{theme::theme, ui::SafeAreaEdges};
 pub use nsh_core::mobile::{TabBarItem, TabIcon, TabLabelVisibility};
 use nsh_core::{
-    element::{AccessibilityRole, ImageSrc, JsObject, idiom, os},
-    platform::{Idiom, Os},
+    element::{AccessibilityRole, ImageSrc, JsObject, os},
+    platform::Os,
     prelude::*,
 };
 
@@ -377,12 +378,12 @@ mod ios_controller {
         native("nsh-components/tab-bar")
             .w_full()
             .h(move || {
-                // 存在底部附属条时扩大宿主命中区域以覆盖上方 UITabAccessory，
+                // 存在底部附属条时扩大宿主命中区域以覆盖上方 UITabAccessory（含 iPad 底部边距），
                 // 宿主在 ObjC 层通过 pointInside 精确透传非胶囊区域触摸。
                 if accessory.get().is_some() {
-                    px(156.)
+                    px(164.)
                 } else {
-                    px(84.)
+                    px(96.)
                 }
             })
             .prop("model", snapshot)
@@ -430,9 +431,9 @@ pub fn uses_native_tab_bar() -> bool {
     matches!(os(), Os::Ios | Os::Android)
 }
 
-/// 当前环境是否支持 iOS 26+ 原生 `UITabBarController` 滚动收起与原生 `UITabAccessory`。
+/// 当前环境是否支持 iOS / iPadOS 26+ 原生 `UITabBarController` 滚动收起与原生 `UITabAccessory`。
 pub fn supports_native_tab_bar_controller() -> bool {
-    cfg!(target_os = "ios") && crate::ui::glass_available() && idiom() == Idiom::Phone
+    cfg!(target_os = "ios") && crate::ui::glass_available()
 }
 
 fn icon_svg_markup(icon: Option<&TabIcon>) -> Option<&SharedString> {
@@ -586,7 +587,7 @@ fn fallback_accessory_bar(
         crate::ui::glass_effect(crate::ui::GlassEffect::Regular, true)
     } else {
         view()
-            .bg(|| nsh_core::element::color(theme().card).opacity(0.92))
+            .bg(|| nsh_core::element::color(theme().card).opacity(0.80))
             .text_color(|| theme().card_foreground)
             .border_1()
             .border_color(|| theme().border.opacity(0.75))
@@ -604,6 +605,7 @@ fn fallback_accessory_bar(
 
     view()
         .w_full()
+        .pointer_events(PointerEvents::BoxNone)
         .pl(move || {
             if safe_edges.get().left {
                 cx.insets().left + px(16.)
@@ -845,6 +847,7 @@ pub fn TabBar(props: TabBarProps, cx: Scope<TabBarEvent>) -> impl IntoElement {
         return view()
             .w_full()
             .flex_col()
+            .pointer_events(PointerEvents::BoxNone)
             .child(dynamic(move || {
                 if hidden.get() {
                     return view().hidden().into_element();
