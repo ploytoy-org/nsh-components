@@ -4,6 +4,7 @@
 //! - 提供 `keyboard_visible_debounced()` 辅助函数，对 iOS 交互式下滑收起键盘做末尾延迟防抖，
 //!   供底部工具栏与悬浮搜索栏复用。
 
+use crate::ui::SafeAreaEdges;
 use nsh_core::prelude::*;
 use std::time::Duration;
 
@@ -48,6 +49,9 @@ pub struct KeyboardAvoidingBarProps {
     /// 仅在键盘弹出时显示内容（默认 `false`，键盘收起时停留在安全区上方）。
     #[prop(default)]
     pub only_when_keyboard_visible: Prop<bool>,
+    /// 需要自动避让的安全区边（默认左、右、底；传入 [`SafeAreaEdges::NONE`] 可关闭自动安全区避让）。
+    #[prop(default = SafeAreaEdges::HORIZONTAL.with_bottom(true))]
+    pub safe_area_edges: Prop<SafeAreaEdges>,
     /// 容器内容。
     pub children: Prop<Children>,
 }
@@ -61,16 +65,20 @@ pub fn KeyboardAvoidingBar(
     let inset = props.horizontal_inset;
     let gap = props.bottom_gap;
     let only_kb = props.only_when_keyboard_visible;
+    let safe_edges = props.safe_area_edges;
     let kb_visible = keyboard_visible_debounced();
     let children = props.children;
 
     view()
         .absolute()
         .bottom(px(0.))
-        .left(move || cx.insets().left + inset.get())
-        .right(move || cx.insets().right + inset.get())
+        .left(move || safe_edges.get().apply(cx.insets()).left + inset.get())
+        .right(move || safe_edges.get().apply(cx.insets()).right + inset.get())
         .mb_keyboard_plus(gap.get_untracked())
-        .pb(move || (cx.insets().bottom - nsh_core::element::keyboard_height()).max(px(0.)))
+        .pb(move || {
+            let bottom = safe_edges.get().apply(cx.insets()).bottom;
+            (bottom - nsh_core::element::keyboard_height()).max(px(0.))
+        })
         .pointer_events(move || {
             if only_kb.get() && !kb_visible.get() {
                 PointerEvents::None

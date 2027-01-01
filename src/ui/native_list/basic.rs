@@ -47,6 +47,7 @@ fn row_pulse(id: &str) -> AnimatedValue {
 struct BasicListSafeXProps {
     extra: Prop<Points>,
     plain_bg: Prop<bool>,
+    edges: Prop<ui::SafeAreaEdges>,
     children: Prop<Children>,
 }
 
@@ -54,10 +55,11 @@ struct BasicListSafeXProps {
 fn BasicListSafeX(props: BasicListSafeXProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let extra = props.extra;
     let plain_bg = props.plain_bg;
+    let edges = props.edges;
     view()
-        .pb_safe_area_plus(px(24.))
-        .pl(move || cx.insets().left + extra.get())
-        .pr(move || cx.insets().right + extra.get())
+        .pb(move || edges.get().apply(cx.insets()).bottom + px(24.))
+        .pl(move || edges.get().apply(cx.insets()).left + extra.get())
+        .pr(move || edges.get().apply(cx.insets()).right + extra.get())
         .when(plain_bg.get_untracked(), |v| v.bg(|| theme().card))
         .child(props.children)
 }
@@ -68,6 +70,7 @@ pub(super) struct BasicBodyOptions {
     pub(super) separator_right: Option<Reactive<Points>>,
     pub(super) item_padding: Option<Reactive<EdgeInsets>>,
     pub(super) card_layout: Option<Reactive<ListCardLayout>>,
+    pub(super) safe_area_edges: Option<Reactive<ui::SafeAreaEdges>>,
     pub(super) feedback: RowFeedback,
 }
 
@@ -82,6 +85,7 @@ pub(super) fn body(
         separator_right,
         item_padding,
         card_layout,
+        safe_area_edges,
         feedback,
     } = options;
     let grid_width = signal(390.0_f32);
@@ -410,9 +414,16 @@ pub(super) fn body(
                 );
             }
         }
+        let edges = safe_area_edges.clone();
         basic_list_safe_x()
             .extra(if !m.cards && m.plain { px(0.) } else { px(16.) })
             .plain_bg(!m.cards && m.plain)
+            .edges(move || {
+                edges.as_ref().map_or(
+                    ui::SafeAreaEdges::HORIZONTAL.with_bottom(true),
+                    Reactive::get,
+                )
+            })
             .child(body)
     })
 }

@@ -6,7 +6,7 @@
 //!   在 iPad / 触控屏支持长按拖拽并在宽度低于 `600pt`（或显式 `compact(true)`）时自动切换为单组 + 抽屉/底部面板布局，
 //!   同时保留原布局数据与各面板运行状态。
 
-use crate::theme::theme;
+use crate::{theme::theme, ui::SafeAreaEdges};
 pub use nsh_base::dock::{
     Dock, DockArea, DockAreaApi, DockAreaElement, DockAreaEvent, DockAreaLayout, DockAreaProps,
     DockAreaState, DockDropIndicator, DockInfo, DockLayout, DockNode, DockPanel, DockPanelOptions,
@@ -14,6 +14,58 @@ pub use nsh_base::dock::{
     NodeId, PaneTree, PanelBuilder, PanelId, PanelInfo, PanelKeys, PanelSource, PanelState,
 };
 use nsh_core::prelude::*;
+
+fn node_contains_panel(node: &DockNode, panel_id: &str) -> bool {
+    match node {
+        DockNode::Tabs { panels, .. } => panels.iter().any(|p| p.as_str() == panel_id),
+        DockNode::Split { children, .. } => children
+            .iter()
+            .any(|child| node_contains_panel(child, panel_id)),
+    }
+}
+
+/// 查询指定面板当前所在的停靠区域（`Left` / `Right` / `Bottom` / `Center`）。
+///
+/// 适合在 `DockArea` 满宽全出血布局时，仅让左侧栏/右侧栏/底栏内部内容避让屏幕对应边缘的安全区，
+/// 而保持停靠栏背景与分割线直达屏幕边缘。
+pub fn dock_panel_placement(layout: &DockAreaLayout, panel_id: &str) -> DockPlacement {
+    if layout
+        .left
+        .as_ref()
+        .is_some_and(|r| node_contains_panel(&r.layout, panel_id))
+    {
+        return DockPlacement::Left;
+    }
+    if layout
+        .right
+        .as_ref()
+        .is_some_and(|r| node_contains_panel(&r.layout, panel_id))
+    {
+        return DockPlacement::Right;
+    }
+    if layout
+        .bottom
+        .as_ref()
+        .is_some_and(|r| node_contains_panel(&r.layout, panel_id))
+    {
+        return DockPlacement::Bottom;
+    }
+    DockPlacement::Center
+}
+
+/// 返回指定停靠区域面向屏幕外侧边缘的安全区配置：
+/// - `Left` → 仅左侧（[`SafeAreaEdges::LEFT`]）
+/// - `Right` → 仅右侧（[`SafeAreaEdges::RIGHT`]）
+/// - `Bottom` → 仅底部（[`SafeAreaEdges::BOTTOM`]）
+/// - `Center` → 不避让（[`SafeAreaEdges::NONE`]）
+pub const fn dock_placement_safe_edges(placement: DockPlacement) -> SafeAreaEdges {
+    match placement {
+        DockPlacement::Left => SafeAreaEdges::LEFT,
+        DockPlacement::Right => SafeAreaEdges::RIGHT,
+        DockPlacement::Bottom => SafeAreaEdges::BOTTOM,
+        DockPlacement::Center => SafeAreaEdges::NONE,
+    }
+}
 
 /// 创建预置 `nsh-components` 主题样式的自由停靠工作台 [`DockAreaElement`]。
 ///

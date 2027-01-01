@@ -7,7 +7,7 @@ use crate::{
     theme::theme,
     ui::{
         self, DockArea, DockAreaApi, DockAreaLayout, DockInfo, DockLayout, DockPanel,
-        DockPanelOptions, DockPlacement, DockRegion, DockTab, PanelKeys,
+        DockPanelOptions, DockPlacement, DockRegion, DockTab, PanelKeys, SafeAreaEdges,
     },
 };
 use nsh_core::prelude::*;
@@ -52,6 +52,7 @@ pub fn render() -> impl IntoElement {
     let layout = signal(initial_layout());
     let locked = signal(false);
     let compact_mode = signal(SharedString::from("auto"));
+    let safe_mode = signal(SharedString::from("inner"));
     let left_open = signal(true);
     let right_open = signal(false);
     let bottom_open = signal(false);
@@ -208,6 +209,19 @@ pub fn render() -> impl IntoElement {
                                 ),
                         )
                         .child(
+                            ui::tabs()
+                                .value(move || Some(safe_mode.get()))
+                                .on_change(move |v: &SharedString| safe_mode.set(v.clone()))
+                                .child(
+                                    ui::tabs_list()
+                                        .size(ui::Size::Sm)
+                                        .accessibility_label("安全区策略")
+                                        .child(ui::tabs_trigger().value("inner").child("侧栏内避让"))
+                                        .child(ui::tabs_trigger().value("outer").child("整体避让"))
+                                        .child(ui::tabs_trigger().value("none").child("不避让")),
+                                ),
+                        )
+                        .child(
                             view()
                                 .flex_row()
                                 .flex_wrap()
@@ -227,8 +241,17 @@ pub fn render() -> impl IntoElement {
                 ),
         )
         .child(
-            safe_horizontal().padding(px(0.)).fill(true).bottom_safe(true).child(
-                ui::dock_area()
+            ui::safe_area_box()
+                .fill(true)
+                .edges(move || {
+                    if safe_mode.get().as_ref() == "outer" {
+                        SafeAreaEdges::HORIZONTAL.with_bottom(true)
+                    } else {
+                        SafeAreaEdges::NONE
+                    }
+                })
+                .child(
+                    ui::dock_area()
                     .component_ref(&dock_ref)
                     .layout(move || Some(layout.get()))
                     .locked(locked)
@@ -238,8 +261,9 @@ pub fn render() -> impl IntoElement {
                         _ => None,
                     })
                     .panels(panel_options)
-                    .render_panel(|panel: &DockPanel| {
+                    .render_panel(move |panel: &DockPanel| {
                         let id = panel.id.as_str().to_owned();
+                        let panel_id = id.clone();
                         let title = panel_title(&id);
                         let body = match id.as_str() {
                             "files" => {
@@ -261,20 +285,66 @@ pub fn render() -> impl IntoElement {
                         };
                         view()
                             .flex_1()
-                            .p_3()
-                            .gap_2()
                             .bg(|| theme().background)
                             .child(
-                                text(title)
-                                    .text_size(px(14.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(|| theme().foreground),
+                                ui::safe_area_box()
+                                    .fill(true)
+                                    .edges(move || {
+                                        if safe_mode.get().as_ref() != "inner" {
+                                            return SafeAreaEdges::NONE;
+                                        }
+                                        let placement =
+                                            layout.with(|l| ui::dock_panel_placement(l, &panel_id));
+                                        ui::dock_placement_safe_edges(placement)
+                                    })
+                                    .child(
+                                        view()
+                                            .flex_1()
+                                            .p_3()
+                                            .gap_2()
+                                            .child(
+                                                text(title)
+                                                    .text_size(px(14.))
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .text_color(|| theme().foreground),
+                                            )
+                                            .child(
+                                                text(body)
+                                                    .text_size(px(13.))
+                                                    .text_color(|| theme().muted_foreground),
+                                            ),
+                                    ),
                             )
-                            .child(
-                                text(body)
-                                    .text_size(px(13.))
-                                    .text_color(|| theme().muted_foreground),
-                            )
+                    })
+                    .render_tab_bar_prefix(move |tab: &DockTab| {
+                        let panel_id = tab.panel.as_str().to_owned();
+                        ui::safe_area_box().edges(move || {
+                            if safe_mode.get().as_ref() != "inner" {
+                                return SafeAreaEdges::NONE;
+                            }
+                            let placement =
+                                layout.with(|l| ui::dock_panel_placement(l, &panel_id));
+                            if placement == DockPlacement::Left {
+                                SafeAreaEdges::LEFT
+                            } else {
+                                SafeAreaEdges::NONE
+                            }
+                        })
+                    })
+                    .render_toolbar(move |tab: &DockTab| {
+                        let panel_id = tab.panel.as_str().to_owned();
+                        ui::safe_area_box().edges(move || {
+                            if safe_mode.get().as_ref() != "inner" {
+                                return SafeAreaEdges::NONE;
+                            }
+                            let placement =
+                                layout.with(|l| ui::dock_panel_placement(l, &panel_id));
+                            if placement == DockPlacement::Right {
+                                SafeAreaEdges::RIGHT
+                            } else {
+                                SafeAreaEdges::NONE
+                            }
+                        })
                     })
                     .render_tab(move |tab: &DockTab| {
                         let label = panel_title(tab.panel.as_str());
@@ -324,24 +394,35 @@ pub fn render() -> impl IntoElement {
                                 )
                             })
                     })
-                    .render_dock(|info: &DockInfo| {
-                        let name = match info.placement {
+                    .render_dock(move |info: &DockInfo| {
+                        let placement = info.placement;
+                        let name = match placement {
                             DockPlacement::Left => "左侧停靠区",
                             DockPlacement::Right => "右侧停靠区",
                             DockPlacement::Bottom => "底部面板",
                             DockPlacement::Center => "主工作区",
                         };
                         view()
-                            .px_2()
-                            .py(px(4.))
                             .border_b_1()
                             .border_color(|| theme().border)
                             .bg(|| theme().sidebar)
                             .child(
-                                text(name)
-                                    .text_size(px(11.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(|| theme().muted_foreground),
+                                ui::safe_area_box()
+                                    .edges(move || {
+                                        if safe_mode.get().as_ref() == "inner" {
+                                            ui::dock_placement_safe_edges(placement)
+                                        } else {
+                                            SafeAreaEdges::NONE
+                                        }
+                                    })
+                                    .child(
+                                        view().px_2().py(px(4.)).child(
+                                            text(name)
+                                                .text_size(px(11.))
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(|| theme().muted_foreground),
+                                        ),
+                                    ),
                             )
                     })
                     .render_empty(|_: &DockPlacement| {

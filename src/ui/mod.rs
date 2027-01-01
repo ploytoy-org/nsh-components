@@ -222,6 +222,8 @@ mod toast;
 pub use toast::*;
 pub mod native_toast;
 pub use native_toast::*;
+pub mod safe_area;
+pub use safe_area::*;
 pub mod search_bar;
 pub use search_bar::*;
 pub mod search_field;

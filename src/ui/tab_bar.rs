@@ -5,7 +5,7 @@
 //! - 桌面端、Web 端或显式开启 `.fallback(true)` 时，自动回退为主题化悬浮胶囊底栏，
 //!   确保桌面窄窗运行移动布局与 Web 预览均完整可用。
 
-use crate::theme::theme;
+use crate::{theme::theme, ui::SafeAreaEdges};
 pub use nsh_core::mobile::{TabBarItem, TabIcon, TabLabelVisibility};
 use nsh_core::{
     element::{AccessibilityRole, ImageSrc, os},
@@ -41,6 +41,9 @@ pub struct TabBarProps {
     /// 强制使用跨平台自绘胶囊回退样式（默认 `false`，移动端优先走系统原生 `TabBar`）。
     #[prop(default)]
     pub fallback: Prop<bool>,
+    /// 回退胶囊底栏自动避让的安全区边（默认仅左右 [`SafeAreaEdges::HORIZONTAL`]；传入 [`SafeAreaEdges::NONE`] 可关闭）。
+    #[prop(default = SafeAreaEdges::HORIZONTAL)]
+    pub safe_area_edges: Prop<SafeAreaEdges>,
 }
 
 /// [`TabBar`] 事件。
@@ -247,6 +250,7 @@ pub fn TabBar(props: TabBarProps, cx: Scope<TabBarEvent>) -> impl IntoElement {
     let hidden = props.hidden;
     let label_visibility = props.label_visibility;
     let haptics = props.haptics;
+    let safe_edges = props.safe_area_edges;
 
     dynamic(move || {
         if hidden.get() {
@@ -294,9 +298,9 @@ pub fn TabBar(props: TabBarProps, cx: Scope<TabBarEvent>) -> impl IntoElement {
 
         view()
             .w_full()
-            .pl(move || cx.insets().left + px(16.))
-            .pr(move || cx.insets().right + px(16.))
-            .pb_3()
+            .pl(move || safe_edges.get().apply(cx.insets()).left + px(16.))
+            .pr(move || safe_edges.get().apply(cx.insets()).right + px(16.))
+            .pb(move || safe_edges.get().apply(cx.insets()).bottom + px(12.))
             .pt_1()
             .items_center()
             .pointer_events(PointerEvents::BoxNone)

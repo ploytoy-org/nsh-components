@@ -13,7 +13,7 @@
 
 use crate::{
     theme::theme,
-    ui::{self, GlassEffect},
+    ui::{self, GlassEffect, SafeAreaEdges},
 };
 use nsh_core::{
     AccessibilityRole, LayoutAnimation, LayoutCurve, LayoutTransition, ReturnKeyType,
@@ -137,6 +137,7 @@ pub struct SearchBar {
     glass: bool,
     show_cancel_on_focus: Reactive<bool>,
     disabled: bool,
+    safe_area_edges: Reactive<SafeAreaEdges>,
     search_icon_color: Option<Reactive<AdaptiveColor>>,
     inline_search_icon_color: Option<Reactive<AdaptiveColor>>,
     floating_search_icon_color: Option<Reactive<AdaptiveColor>>,
@@ -158,6 +159,7 @@ pub fn search_bar(query: Signal<String>, placeholder: impl Into<SharedString>) -
         glass: true,
         show_cancel_on_focus: Reactive::Static(true),
         disabled: false,
+        safe_area_edges: Reactive::Static(SafeAreaEdges::ALL),
         search_icon_color: None,
         inline_search_icon_color: None,
         floating_search_icon_color: None,
@@ -238,6 +240,23 @@ impl SearchBar {
         self
     }
 
+    /// 配置悬浮定位模式（`HeaderCollapsible` / `FloatingTop` / `FloatingBottom`）自动避让的安全区边
+    /// （默认 [`SafeAreaEdges::ALL`]；传入 [`SafeAreaEdges::NONE`] 可关闭自动安全区避让）。
+    pub fn safe_area_edges(mut self, edges: impl IntoReactive<SafeAreaEdges>) -> Self {
+        self.safe_area_edges = edges.into_reactive();
+        self
+    }
+
+    /// 快捷开关悬浮搜索栏是否自动避让安全区（`false` 等价于 `.safe_area_edges(SafeAreaEdges::NONE)`）。
+    pub fn respect_safe_area(mut self, enabled: bool) -> Self {
+        self.safe_area_edges = Reactive::Static(if enabled {
+            SafeAreaEdges::ALL
+        } else {
+            SafeAreaEdges::NONE
+        });
+        self
+    }
+
     /// 提交搜索回调（按下键盘搜索键/回车时触发）。
     pub fn on_submit(mut self, f: impl Fn(String) + 'static) -> Self {
         self.on_submit = Some(Rc::new(f));
@@ -298,6 +317,7 @@ fn cancel_pill_surface(use_glass: bool, ios26: bool) -> View {
 
 #[derive(Debug, Clone, PartialEq, Props)]
 struct TopFloatingSearchHostProps {
+    edges: Prop<SafeAreaEdges>,
     children: Prop<Children>,
 }
 
@@ -306,11 +326,12 @@ fn TopFloatingSearchHost(
     props: TopFloatingSearchHostProps,
     cx: Scope<NoEvent>,
 ) -> impl IntoElement {
+    let edges = props.edges;
     view()
         .absolute()
-        .top(move || cx.insets().top + px(8.))
-        .left(move || cx.insets().left + px(16.))
-        .right(move || cx.insets().right + px(16.))
+        .top(move || edges.get().apply(cx.insets()).top + px(8.))
+        .left(move || edges.get().apply(cx.insets()).left + px(16.))
+        .right(move || edges.get().apply(cx.insets()).right + px(16.))
         .child(props.children)
 }
 
@@ -321,6 +342,7 @@ impl IntoElement for SearchBar {
         let use_glass = self.glass;
         let show_cancel_on_focus = self.show_cancel_on_focus;
         let disabled = self.disabled;
+        let safe_area_edges = self.safe_area_edges;
         let search_icon_color = self.search_icon_color;
         let inline_search_icon_color = self.inline_search_icon_color;
         let floating_search_icon_color = self.floating_search_icon_color;
@@ -726,14 +748,19 @@ impl IntoElement for SearchBar {
                 } else {
                     bar_row
                 };
-                top_floating_search_host().child(row).into_element()
+                top_floating_search_host()
+                    .edges(safe_area_edges)
+                    .child(row)
+                    .into_element()
             }
-            SearchBarPlacement::FloatingTop => {
-                top_floating_search_host().child(bar_row).into_element()
-            }
-            SearchBarPlacement::FloatingBottom => {
-                ui::keyboard_avoiding_bar().child(bar_row).into_element()
-            }
+            SearchBarPlacement::FloatingTop => top_floating_search_host()
+                .edges(safe_area_edges)
+                .child(bar_row)
+                .into_element(),
+            SearchBarPlacement::FloatingBottom => ui::keyboard_avoiding_bar()
+                .safe_area_edges(safe_area_edges)
+                .child(bar_row)
+                .into_element(),
         }
     }
 }

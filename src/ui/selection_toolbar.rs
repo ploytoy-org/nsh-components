@@ -5,7 +5,7 @@
 
 use crate::{
     theme::theme,
-    ui::{self, SystemButtonStyle},
+    ui::{self, SafeAreaEdges, SystemButtonStyle},
 };
 use nsh_core::prelude::*;
 use std::rc::Rc;
@@ -25,6 +25,7 @@ pub struct SelectionToolbar {
     leading: AnyElement,
     center: Option<AnyElement>,
     trailing: AnyElement,
+    safe_area_edges: Reactive<SafeAreaEdges>,
 }
 
 /// 创建跨平台多选底部操作栏（传入左右两个动作槽位）。
@@ -36,6 +37,7 @@ pub fn selection_toolbar(
         leading: leading.into_element(),
         center: None,
         trailing: trailing.into_element(),
+        safe_area_edges: Reactive::Static(SafeAreaEdges::HORIZONTAL.with_bottom(true)),
     }
 }
 
@@ -45,10 +47,27 @@ impl SelectionToolbar {
         self.center = Some(center.into_element());
         self
     }
+
+    /// 配置操作栏自动避让的安全区边（默认避让左、右、底；传入 [`SafeAreaEdges::NONE`] 可关闭自动避让）。
+    pub fn safe_area_edges(mut self, edges: impl IntoReactive<SafeAreaEdges>) -> Self {
+        self.safe_area_edges = edges.into_reactive();
+        self
+    }
+
+    /// 快捷开关是否自动避让安全区（`false` 等价于 `.safe_area_edges(SafeAreaEdges::NONE)`）。
+    pub fn respect_safe_area(mut self, enabled: bool) -> Self {
+        self.safe_area_edges = Reactive::Static(if enabled {
+            SafeAreaEdges::HORIZONTAL.with_bottom(true)
+        } else {
+            SafeAreaEdges::NONE
+        });
+        self
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Props)]
 struct SelectionToolbarGlassHostProps {
+    edges: Prop<SafeAreaEdges>,
     children: Prop<Children>,
 }
 
@@ -57,14 +76,15 @@ fn SelectionToolbarGlassHost(
     props: SelectionToolbarGlassHostProps,
     cx: Scope<NoEvent>,
 ) -> impl IntoElement {
+    let edges = props.edges;
     // iOS 26+ 左右圆钮独立悬浮，中间区域穿透触摸以保留列表滚动与点选，横屏自动避让左右安全区。
     view()
         .absolute()
         .left(px(0.))
         .right(px(0.))
-        .bottom(move || cx.insets().bottom + px(12.))
-        .pl(move || cx.insets().left + px(20.))
-        .pr(move || cx.insets().right + px(20.))
+        .bottom(move || edges.get().apply(cx.insets()).bottom + px(12.))
+        .pl(move || edges.get().apply(cx.insets()).left + px(20.))
+        .pr(move || edges.get().apply(cx.insets()).right + px(20.))
         .h(px(48.))
         .flex_row()
         .items_center()
@@ -75,6 +95,7 @@ fn SelectionToolbarGlassHost(
 
 #[derive(Debug, Clone, PartialEq, Props)]
 struct SelectionToolbarBarHostProps {
+    edges: Prop<SafeAreaEdges>,
     children: Prop<Children>,
 }
 
@@ -83,15 +104,16 @@ fn SelectionToolbarBarHost(
     props: SelectionToolbarBarHostProps,
     cx: Scope<NoEvent>,
 ) -> impl IntoElement {
+    let edges = props.edges;
     view()
         .flex_row()
         .items_center()
         .justify_between()
         .min_h(px(48.))
-        .pl(move || cx.insets().left + px(16.))
-        .pr(move || cx.insets().right + px(16.))
+        .pl(move || edges.get().apply(cx.insets()).left + px(16.))
+        .pr(move || edges.get().apply(cx.insets()).right + px(16.))
         .pt_1()
-        .pb(move || cx.insets().bottom + px(4.))
+        .pb(move || edges.get().apply(cx.insets()).bottom + px(4.))
         .bg(|| theme().card)
         .border_t_1()
         .border_color(|| theme().border)
@@ -102,11 +124,14 @@ impl IntoElement for SelectionToolbar {
     fn into_element(self) -> AnyElement {
         if ui::ios_glass_available() {
             selection_toolbar_glass_host()
+                .edges(self.safe_area_edges)
                 .child(self.leading)
                 .child(self.trailing)
                 .into_element()
         } else {
-            let mut bar = selection_toolbar_bar_host().child(self.leading);
+            let mut bar = selection_toolbar_bar_host()
+                .edges(self.safe_area_edges)
+                .child(self.leading);
             if let Some(center) = self.center {
                 bar = bar.child(center);
             }

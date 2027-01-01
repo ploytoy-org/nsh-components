@@ -178,18 +178,19 @@ pub(super) struct SafeHorizontalProps {
     pub children: Prop<Children>,
 }
 
-/// 水平安全区避让容器：横屏自动叠加 `cx.insets().left / right`（在 `NativeSheet` 内自动归零不重复缩进）。
+/// 水平安全区避让容器（基于公开组件 `ui::safe_area_box`，横屏避让灵动岛，Sheet 内自动归零）。
 #[component]
-pub(super) fn SafeHorizontal(props: SafeHorizontalProps, cx: Scope<NoEvent>) -> impl IntoElement {
+pub(super) fn SafeHorizontal(props: SafeHorizontalProps) -> impl IntoElement {
     let padding = props.padding;
-    let fill = props.fill;
     let bottom_safe = props.bottom_safe;
-    view()
-        .when(fill.get_untracked(), |v| v.flex_1().min_h(px(0.)))
-        .pl(move || cx.insets().left + padding.get())
-        .pr(move || cx.insets().right + padding.get())
-        .when(bottom_safe.get_untracked(), |v| {
-            v.pb(move || cx.insets().bottom)
+    ui::safe_area_box()
+        .fill(props.fill)
+        .edges(move || ui::SafeAreaEdges::HORIZONTAL.with_bottom(bottom_safe.get()))
+        .padding(move || EdgeInsets {
+            top: px(0.),
+            right: padding.get(),
+            bottom: px(0.),
+            left: padding.get(),
         })
         .child(props.children)
 }

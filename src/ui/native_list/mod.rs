@@ -640,6 +640,7 @@ pub struct NativeListOptions {
     separator_right: Option<Reactive<Points>>,
     item_padding: Option<Reactive<EdgeInsets>>,
     card_layout: Option<Reactive<ListCardLayout>>,
+    safe_area_edges: Option<Reactive<ui::SafeAreaEdges>>,
     delays: Option<Reactive<bool>>,
     refresh: Option<Box<dyn Fn() -> RefreshTask>>,
     collapsed: Option<Signal<bool>>,
@@ -765,6 +766,12 @@ impl NativeListOptions {
         self
     }
 
+    /// 配置 Basic 列表自动避让的安全区边（默认避让左、右、底；传入 [`ui::SafeAreaEdges::NONE`] 可关闭，例如嵌入自管安全区的侧栏时）。
+    pub fn safe_area_edges(mut self, edges: impl IntoReactive<ui::SafeAreaEdges>) -> Self {
+        self.safe_area_edges = Some(edges.into_reactive());
+        self
+    }
+
     #[cfg(feature = "gallery")]
     pub(crate) fn demo_feedback(mut self, enabled: Signal<bool>) -> Self {
         self.feedback = RowFeedback(Some(enabled));
@@ -839,6 +846,7 @@ pub fn native_list_with_options(
         separator_right,
         item_padding,
         card_layout,
+        safe_area_edges,
         delays,
         refresh,
         collapsed,
@@ -991,6 +999,7 @@ pub fn native_list_with_options(
                 separator_right: separator_right.clone(),
                 item_padding: item_padding.clone(),
                 card_layout: card_layout.clone(),
+                safe_area_edges: safe_area_edges.clone(),
                 feedback,
             },
             send,

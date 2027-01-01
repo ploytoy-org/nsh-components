@@ -5,7 +5,7 @@
 
 use crate::{
     theme::theme,
-    ui::{self, SystemButtonStyle},
+    ui::{self, SafeAreaEdges, SystemButtonStyle},
 };
 use nsh_core::{element::ImageSrc, prelude::*};
 use std::rc::Rc;
@@ -36,6 +36,7 @@ pub struct FloatingActionButton {
     above_tab_bar: bool,
     disabled: bool,
     positioned: bool,
+    safe_area_edges: Reactive<SafeAreaEdges>,
     on_press: Rc<dyn Fn()>,
 }
 
@@ -55,6 +56,7 @@ pub fn floating_action_button(
         above_tab_bar: true,
         disabled: false,
         positioned: true,
+        safe_area_edges: Reactive::Static(SafeAreaEdges::RIGHT.with_bottom(true)),
         on_press: Rc::new(on_press),
     }
 }
@@ -103,6 +105,22 @@ impl FloatingActionButton {
         self.positioned = positioned;
         self
     }
+
+    /// 配置绝对定位时自动避让的安全区边（默认避让右侧与底部；传入 [`SafeAreaEdges::NONE`] 可关闭自动避让）。
+    pub fn safe_area_edges(mut self, edges: impl IntoReactive<SafeAreaEdges>) -> Self {
+        self.safe_area_edges = edges.into_reactive();
+        self
+    }
+
+    /// 快捷开关是否自动避让安全区（`false` 等价于 `.safe_area_edges(SafeAreaEdges::NONE)`）。
+    pub fn respect_safe_area(mut self, enabled: bool) -> Self {
+        self.safe_area_edges = Reactive::Static(if enabled {
+            SafeAreaEdges::RIGHT.with_bottom(true)
+        } else {
+            SafeAreaEdges::NONE
+        });
+        self
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Props)]
@@ -110,6 +128,7 @@ struct PositionedFabHostProps {
     right: Prop<Points>,
     bottom: Prop<Points>,
     add_bottom_safe_area: Prop<bool>,
+    edges: Prop<SafeAreaEdges>,
     children: Prop<Children>,
 }
 
@@ -118,15 +137,24 @@ fn PositionedFabHost(props: PositionedFabHostProps, cx: Scope<NoEvent>) -> impl 
     let right = props.right;
     let bottom = props.bottom;
     let add_bottom = props.add_bottom_safe_area;
+    let edges = props.edges;
     view()
         .absolute()
-        .right(move || cx.insets().right + right.get())
-        .bottom(move || {
-            if add_bottom.get() {
-                cx.insets().bottom + bottom.get()
+        .right(move || {
+            let extra = if edges.get().right {
+                cx.insets().right
             } else {
-                bottom.get()
-            }
+                px(0.)
+            };
+            extra + right.get()
+        })
+        .bottom(move || {
+            let extra = if add_bottom.get() && edges.get().bottom {
+                cx.insets().bottom
+            } else {
+                px(0.)
+            };
+            extra + bottom.get()
         })
         .child(props.children)
 }
@@ -201,6 +229,7 @@ impl IntoElement for FloatingActionButton {
             .right(self.right)
             .bottom(px(bottom))
             .add_bottom_safe_area(add_safe_area)
+            .edges(self.safe_area_edges)
             .child(button)
             .into_element()
     }
