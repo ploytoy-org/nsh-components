@@ -1,7 +1,7 @@
 use crate::{
     gallery::{GalleryHeaderState, note, page_bg, row, section, section_desc},
     theme::theme,
-    ui::{self, TabBarItem, TabIcon, TabLabelVisibility},
+    ui::{self, TabBarAccessory, TabBarAccessoryAction, TabBarItem, TabIcon, TabLabelVisibility},
 };
 use nsh_core::prelude::*;
 use std::time::Instant;
@@ -10,6 +10,17 @@ const DOC_SVG: &str = "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor
 const SEARCH_SVG: &str = "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><circle cx='11' cy='11' r='8'/><path d='m21 21-4.3-4.3'/></svg>";
 const FOLDER_SVG: &str = "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z'/></svg>";
 const SETTINGS_SVG: &str = "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><circle cx='12' cy='12' r='3'/><path d='M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z'/></svg>";
+const MUSIC_SVG: &str = "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M9 18V5l12-2v13'/><circle cx='6' cy='18' r='3'/><circle cx='18' cy='16' r='3'/></svg>";
+const PLAY_SVG: &str =
+    "<svg viewBox='0 0 24 24' fill='currentColor'><polygon points='6 4 20 12 6 20 6 4'/></svg>";
+const PAUSE_SVG: &str = "<svg viewBox='0 0 24 24' fill='currentColor'><rect x='6' y='4' width='4' height='16' rx='1'/><rect x='14' y='4' width='4' height='16' rx='1'/></svg>";
+const NEXT_SVG: &str = "<svg viewBox='0 0 24 24' fill='currentColor'><polygon points='5 4 15 12 5 20 5 4'/><rect x='17' y='5' width='2.5' height='14' rx='1'/></svg>";
+
+const DEMO_TRACKS: &[(&str, &str)] = &[
+    ("夜曲", "Robin Radio · 播放列表"),
+    ("晴天", "Robin Radio · 每日推荐"),
+    ("星晴", "Robin Radio · 离线缓存"),
+];
 
 const HEADER_HIDE_VELOCITY_PX_PER_SEC: f32 = 700.0;
 const HEADER_HIDE_ACCUM_PX: f32 = 56.0;
@@ -71,6 +82,13 @@ pub fn render() -> impl IntoElement {
     let hide_labels = signal(false);
     let hidden = signal(false);
     let fallback_mode = signal(!ui::uses_native_tab_bar());
+    // iOS 26+ 原生 UITabBarController 滚动收起与底部附属条配置
+    let minimize_on_scroll = signal(ui::supports_native_tab_bar_controller());
+    let search_prominent = signal(false);
+    let show_accessory = signal(true);
+    let is_playing = signal(false);
+    let track_index = signal(0_usize);
+    let accessory_status = signal(SharedString::from("点按附属条或右侧按钮测试交互"));
     // 默认开启滚动自动隐藏顶栏与同步隐藏状态栏。
     let auto_hide_enabled = signal(true);
     let hide_mode = signal(AutoHideMode::RevealOnScrollUp);
@@ -107,29 +125,73 @@ pub fn render() -> impl IntoElement {
         if show_workspaces.get() {
             names.push("工作区");
         }
-        names.push("搜索");
         names.push("设置");
+        names.push("搜索");
         let idx = selected.get() as usize;
         names.get(idx).copied().unwrap_or("无")
     };
 
     let build_items = move || {
-        let mut items =
-            vec![TabBarItem::new("笔记").icon(TabIcon::svg_with_fallback(DOC_SVG, "doc.text"))];
+        let mut items = vec![
+            TabBarItem::new("笔记")
+                .icon(TabIcon::svg_with_fallback(DOC_SVG, "doc.text"))
+                .selected_icon(TabIcon::svg_with_fallback(DOC_SVG, "doc.text.fill")),
+        ];
         if show_workspaces.get() {
             items.push(
-                TabBarItem::new("工作区").icon(TabIcon::svg_with_fallback(FOLDER_SVG, "folder")),
+                TabBarItem::new("工作区")
+                    .icon(TabIcon::svg_with_fallback(FOLDER_SVG, "folder"))
+                    .selected_icon(TabIcon::svg_with_fallback(FOLDER_SVG, "folder.fill")),
             );
         }
+        items.push(
+            TabBarItem::new("设置")
+                .icon(TabIcon::svg_with_fallback(SETTINGS_SVG, "gearshape"))
+                .selected_icon(TabIcon::svg_with_fallback(SETTINGS_SVG, "gearshape.fill")),
+        );
         items.push(
             TabBarItem::new("搜索")
                 .icon(TabIcon::svg_with_fallback(SEARCH_SVG, "magnifyingglass"))
                 .badge("3"),
         );
-        items.push(
-            TabBarItem::new("设置").icon(TabIcon::svg_with_fallback(SETTINGS_SVG, "gearshape")),
-        );
         items
+    };
+
+    let build_accessory = move || {
+        if !show_accessory.get() {
+            return None;
+        }
+        let (title, subtitle) = DEMO_TRACKS[track_index.get() % DEMO_TRACKS.len()];
+        let playing = is_playing.get();
+        let play_action =
+            TabBarAccessoryAction::new("toggle-play", if playing { "暂停" } else { "播放" }).icon(
+                if playing {
+                    TabIcon::svg_with_fallback(PAUSE_SVG, "pause.fill")
+                } else {
+                    TabIcon::svg_with_fallback(PLAY_SVG, "play.fill")
+                },
+            );
+        let next_action = TabBarAccessoryAction::new("next", "下一曲")
+            .icon(TabIcon::svg_with_fallback(NEXT_SVG, "forward.fill"));
+        Some(
+            TabBarAccessory::new(if playing {
+                format!("正在播放 · {title}")
+            } else {
+                format!("未在播放 · {title}")
+            })
+            .subtitle(subtitle)
+            .icon(TabIcon::svg_with_fallback(MUSIC_SVG, "music.note"))
+            .action(play_action)
+            .action(next_action),
+        )
+    };
+
+    let search_tab_idx = move || {
+        if minimize_on_scroll.get() {
+            Some(if show_workspaces.get() { 3_u32 } else { 2_u32 })
+        } else {
+            None
+        }
     };
 
     let mut feed = view().gap_2();
@@ -287,12 +349,18 @@ pub fn render() -> impl IntoElement {
                                             AutoHideMode::RevealOnScrollUp => "上滑即现",
                                             AutoHideMode::RevealAtTopOnly => "回顶显示",
                                         };
-                                        if fallback_mode.get() {
-                                            format!("底栏：胶囊回退 · 隐藏模式：{mode_desc}")
+                                        let bar_desc = if fallback_mode.get() {
+                                            "胶囊回退"
+                                        } else if ui::supports_native_tab_bar_controller()
+                                            && (minimize_on_scroll.get() || show_accessory.get())
+                                        {
+                                            "原生 UITabBarController"
                                         } else {
-                                            format!("底栏：系统原生 · 隐藏模式：{mode_desc}")
-                                        }
-                                    })),
+                                            "系统原生"
+                                        };
+                                        format!("底栏：{bar_desc} · 隐藏模式：{mode_desc}")
+                                    }))
+                                    .child(note(move || accessory_status.get())),
                             )
                             .when(ui::uses_native_tab_bar(), |v| {
                                 v.child(
@@ -440,6 +508,71 @@ pub fn render() -> impl IntoElement {
                                                 }
                                             })),
                                     )
+                                    .when(ui::supports_native_tab_bar_controller(), |v| {
+                                        v.child(
+                                            ui::button()
+                                                .variant(move || {
+                                                    if minimize_on_scroll.get() {
+                                                        ui::ButtonVariant::Default
+                                                    } else {
+                                                        ui::ButtonVariant::Outline
+                                                    }
+                                                })
+                                                .size(ui::Size::Sm)
+                                                .on_press(move |_: &ui::PressEvent| {
+                                                    minimize_on_scroll.update(|v| *v = !*v);
+                                                })
+                                                .child(text(move || {
+                                                    if minimize_on_scroll.get() {
+                                                        "滚动收起底栏：开"
+                                                    } else {
+                                                        "滚动收起底栏：关"
+                                                    }
+                                                })),
+                                        )
+                                        .child(
+                                            ui::button()
+                                                .variant(move || {
+                                                    if search_prominent.get() {
+                                                        ui::ButtonVariant::Default
+                                                    } else {
+                                                        ui::ButtonVariant::Outline
+                                                    }
+                                                })
+                                                .size(ui::Size::Sm)
+                                                .on_press(move |_: &ui::PressEvent| {
+                                                    search_prominent.update(|v| *v = !*v);
+                                                })
+                                                .child(text(move || {
+                                                    if search_prominent.get() {
+                                                        "搜索：独立圆球"
+                                                    } else {
+                                                        "搜索：合入胶囊"
+                                                    }
+                                                })),
+                                        )
+                                    })
+                                    .child(
+                                        ui::button()
+                                            .variant(move || {
+                                                if show_accessory.get() {
+                                                    ui::ButtonVariant::Default
+                                                } else {
+                                                    ui::ButtonVariant::Outline
+                                                }
+                                            })
+                                            .size(ui::Size::Sm)
+                                            .on_press(move |_: &ui::PressEvent| {
+                                                show_accessory.update(|v| *v = !*v);
+                                            })
+                                            .child(text(move || {
+                                                if show_accessory.get() {
+                                                    "底部附属条：开"
+                                                } else {
+                                                    "底部附属条：关"
+                                                }
+                                            })),
+                                    )
                                     .child(
                                         ui::button()
                                             .variant(ui::ButtonVariant::Outline)
@@ -463,9 +596,14 @@ pub fn render() -> impl IntoElement {
 
     let bottom = dynamic(move || {
         let is_fallback = fallback_mode.get();
+        let use_minimize = minimize_on_scroll.get();
         let bar = ui::tab_bar()
             .fallback(is_fallback)
             .hidden(hidden)
+            .minimize_on_scroll(use_minimize)
+            .search_tab_index(search_tab_idx)
+            .search_prominent(search_prominent)
+            .accessory(build_accessory)
             .items(build_items)
             .selected_index(selected)
             .label_visibility(move || {
@@ -475,7 +613,28 @@ pub fn render() -> impl IntoElement {
                     TabLabelVisibility::Visible
                 }
             })
-            .on_change(move |index: &u32| selected.set(*index));
+            .on_change(move |index: &u32| selected.set(*index))
+            .on_accessory_press(move || {
+                let (title, _) = DEMO_TRACKS[track_index.get_untracked() % DEMO_TRACKS.len()];
+                accessory_status.set(SharedString::from(format!("点击了附属条主体：{title}")));
+            })
+            .on_accessory_action(move |id: &SharedString| match id.as_str() {
+                "toggle-play" => {
+                    is_playing.update(|p| *p = !*p);
+                    let playing = is_playing.get_untracked();
+                    accessory_status.set(SharedString::from(if playing {
+                        "附属条动作：开始播放"
+                    } else {
+                        "附属条动作：已暂停"
+                    }));
+                }
+                "next" => {
+                    track_index.update(|i| *i = (*i + 1) % DEMO_TRACKS.len());
+                    let (title, _) = DEMO_TRACKS[track_index.get_untracked()];
+                    accessory_status.set(SharedString::from(format!("附属条动作：切歌 → {title}")));
+                }
+                _ => {}
+            });
 
         // iOS 原生底栏以及各平台的胶囊回退底栏均以底部绝对定位叠层覆盖在滚动区域之上，
         // 使滚动内容可自然延伸并透出在胶囊周围与半透明底栏下方；仅 Android 原生 Material 底栏采用流式贴底占位。

@@ -30,6 +30,7 @@ fn ios_components(c: &nsh_platform_ios::Components) {
     ui::native_sheet::register_ios(c);
     ui::native_select::register_ios(c);
     ui::native_list::register_ios(c);
+    ui::tab_bar::register_ios(c);
 }
 
 #[nsh_core::element::native_components(android)]

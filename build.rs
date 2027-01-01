@@ -47,6 +47,7 @@ fn main() {
         ("nsh_table", "src/ui/native_list/table.m"),
         ("nsh_basic", "src/ui/native_list/basic.m"),
         ("nsh_select", "src/ui/native_select/Select.m"),
+        ("nsh_tab_bar", "src/ui/tab_bar_ios.m"),
         ("nsh_launch", "src/theme/launch.m"),
     ] {
         let source = root.join(path);

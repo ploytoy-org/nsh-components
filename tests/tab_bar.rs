@@ -1,6 +1,6 @@
 use nsh_components::{
     core::{MountItem, Size, platform::Os, prelude::*},
-    ui::{self, TabBarItem, TabIcon, TabLabelVisibility},
+    ui::{self, TabBarAccessory, TabBarAccessoryAction, TabBarItem, TabIcon, TabLabelVisibility},
 };
 use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
@@ -170,5 +170,71 @@ fn desktop_and_web_fallback_switches_tabs_and_handles_edge_cases() {
         app.press("text:置空越界").unwrap();
         app.wait_for("text:选中 99 · 次数 2").unwrap();
         assert!(!app.screen().shows("笔记"));
+    }
+}
+
+#[component]
+fn AccessoryBarDemo() -> impl IntoElement {
+    let selected = signal(0_u32);
+    let hidden = signal(false);
+    let body_taps = signal(0_u32);
+    let last_action = signal(SharedString::from("none"));
+
+    view()
+        .flex_1()
+        .child(text(move || {
+            format!("主体 {} · 动作 {}", body_taps.get(), last_action.get())
+        }))
+        .child(
+            ui::button()
+                .on_press(move |_: &ui::PressEvent| hidden.update(|h| *h = !*h))
+                .child("切换底栏显隐"),
+        )
+        .child(
+            ui::tab_bar()
+                .items(vec![
+                    TabBarItem::new("笔记").icon(TabIcon::svg(NOTE_SVG)),
+                    TabBarItem::new("搜索").icon(TabIcon::svg(NOTE_SVG)),
+                ])
+                .selected_index(selected)
+                .hidden(hidden)
+                .search_tab_index(Some(1))
+                .search_prominent(false)
+                .accessory(Some(
+                    TabBarAccessory::new("夜曲")
+                        .subtitle("Robin Radio")
+                        .icon(TabIcon::svg(NOTE_SVG))
+                        .icon_tint(0x2563eb)
+                        .action(TabBarAccessoryAction::new("play", "播放"))
+                        .action(TabBarAccessoryAction::new("next", "下一曲")),
+                ))
+                .on_change(move |idx: &u32| selected.set(*idx))
+                .on_accessory_press(move || body_taps.update(|n| *n += 1))
+                .on_accessory_action(move |id: &SharedString| last_action.set(id.clone())),
+        )
+}
+
+#[test]
+fn tab_bar_accessory_handles_body_press_actions_and_hidden_across_platforms() {
+    for os in [Os::MacOs, Os::Android] {
+        let mut app = start::<AccessoryBarDemo>(os);
+        app.wait_for("text:夜曲").unwrap();
+        app.wait_for("text:Robin Radio").unwrap();
+        app.wait_for("text:主体 0 · 动作 none").unwrap();
+
+        app.press("text:夜曲").unwrap();
+        app.wait_for("text:主体 1 · 动作 none").unwrap();
+
+        app.press("text:播放").unwrap();
+        app.wait_for("text:主体 1 · 动作 play").unwrap();
+
+        app.press("text:下一曲").unwrap();
+        app.wait_for("text:主体 1 · 动作 next").unwrap();
+
+        // 隐藏底栏时附属条也一并隐藏
+        app.press("text:切换底栏显隐").unwrap();
+        assert!(!app.screen().shows("夜曲"));
+        app.press("text:切换底栏显隐").unwrap();
+        app.wait_for("text:夜曲").unwrap();
     }
 }
