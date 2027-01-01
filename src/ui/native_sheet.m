@@ -147,10 +147,20 @@ static void *NSHCSheetCloseKVO = &NSHCSheetCloseKVO;
     if (self.emit) self.emit(self.context);
 }
 
+- (UIImage *)closeSymbolImage {
+    UIImage *base = [UIImage systemImageNamed:@"xmark"];
+    if (!base) return nil;
+    // iOS 26+ 液态玻璃导航按钮按下时会高亮发白并冲淡模板图标，显式使用 AlwaysOriginal 锁定前景色。
+    if (self.closeTint) {
+        return [base imageWithTintColor:self.closeTint renderingMode:UIImageRenderingModeAlwaysOriginal];
+    }
+    return base;
+}
+
 - (NSHCSheetCloseItem *)makeCloseItem {
     NSHCSheetCloseItem *item;
     if (@available(iOS 26.0, *)) {
-        UIImage *image = [UIImage systemImageNamed:@"xmark"];
+        UIImage *image = [self closeSymbolImage];
         item = [[NSHCSheetCloseItem alloc] initWithImage:image
                                                    style:UIBarButtonItemStylePlain
                                                   target:self
@@ -205,6 +215,9 @@ static void *NSHCSheetCloseKVO = &NSHCSheetCloseKVO;
         }
         if (self.closeTint && ![existing.tintColor isEqual:self.closeTint]) {
             existing.tintColor = self.closeTint;
+            if (@available(iOS 26.0, *)) {
+                existing.image = [self closeSymbolImage];
+            }
         }
     } else {
         navItem.rightBarButtonItems = @[[self makeCloseItem]];

@@ -26,8 +26,24 @@ void NSHSyncNavigationHeaderTint(UIViewController *page, UIColor *color, BOOL ti
         }
         for (NSArray<UIBarButtonItem *> *items in @[item.leftBarButtonItems ?: @[], item.rightBarButtonItems ?: @[]]) {
             for (UIBarButtonItem *button in items) {
-                if (![button.tintColor isEqual:color]) {
+                BOOL tintChanged = ![button.tintColor isEqual:color];
+                if (tintChanged) {
                     button.tintColor = color;
+                }
+                // iOS 26+ 液态玻璃导航按钮按下时系统高亮光斑较亮，模板符号与默认文本前景色容易被冲淡；
+                // 为启用态符号与文字项显式锁定前景色，确保按下反馈清晰可见。
+                if (button.enabled && !button.customView) {
+                    if (button.image.isSymbolImage &&
+                        (tintChanged || button.image.renderingMode != UIImageRenderingModeAlwaysOriginal)) {
+                        button.image = [button.image imageWithTintColor:color
+                                                          renderingMode:UIImageRenderingModeAlwaysOriginal];
+                    }
+                    if (button.title.length > 0 &&
+                        (tintChanged || ![button titleTextAttributesForState:UIControlStateHighlighted][NSForegroundColorAttributeName])) {
+                        NSDictionary *attrs = @{NSForegroundColorAttributeName: color};
+                        [button setTitleTextAttributes:attrs forState:UIControlStateNormal];
+                        [button setTitleTextAttributes:attrs forState:UIControlStateHighlighted];
+                    }
                 }
                 // 图标加文字的导航项使用自定义 UIButton，单独设置前景色与符号着色。
                 if ([button.customView isKindOfClass:UIButton.class]) {
@@ -37,6 +53,11 @@ void NSHSyncNavigationHeaderTint(UIViewController *page, UIColor *color, BOOL ti
                     if (config && (![config.baseForegroundColor isEqual:color] ||
                             (config.image.isSymbolImage && config.image.renderingMode != UIImageRenderingModeAlwaysOriginal))) {
                         config.baseForegroundColor = color;
+                        if (config.title.length > 0) {
+                            config.attributedTitle = [[NSAttributedString alloc]
+                                initWithString:config.title
+                                    attributes:@{NSForegroundColorAttributeName: color}];
+                        }
                         if (config.image.isSymbolImage) {
                             config.image = [config.image imageWithTintColor:color renderingMode:UIImageRenderingModeAlwaysOriginal];
                         }

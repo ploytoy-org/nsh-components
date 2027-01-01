@@ -30,28 +30,34 @@ const NOTES: &[(&str, &str, &str)] = &[
 ];
 
 pub fn render() -> impl IntoElement {
-    let triple = signal(true);
+    let triple = signal(false);
     let visibility = signal(ColumnVisibility::Automatic);
     let active_ws = signal(SharedString::from("my-notes"));
     let active_note = signal(SharedString::from("n1"));
+    // iOS / iPadOS 上保留各列原生导航栏，以便 UISplitViewController 自动放置系统侧栏显隐按钮
+    // （iPadOS 26 三栏模式下原生侧栏以悬浮液态玻璃浮层呈现，可点击顶栏按钮或边缘滑出/收起）。
+    let show_col_header = cfg!(target_os = "ios");
+    let ios_glass = ui::ios_glass_available();
 
     let sidebar_col = nsh_base::nav_stack().flex_1().child(
         nsh_base::nav_page()
             .key("split-sidebar")
             .title("工作区")
-            .header_visible(false)
+            .header_visible(show_col_header)
             .child(
                 view()
                     .flex_1()
-                    .bg(|| theme().sidebar)
+                    .when(!ios_glass, |v| v.bg(|| theme().sidebar))
                     .p_3()
                     .gap_2()
-                    .child(
-                        text("工作区")
-                            .text_size(px(12.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(|| theme().muted_foreground),
-                    )
+                    .when(!show_col_header, |v| {
+                        v.child(
+                            text("工作区")
+                                .text_size(px(12.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(|| theme().muted_foreground),
+                        )
+                    })
                     .children(WORKSPACES.iter().map(|&(id, title)| {
                         let id_s = SharedString::from(id);
                         ui::button()
@@ -74,7 +80,7 @@ pub fn render() -> impl IntoElement {
         nsh_base::nav_page()
             .key("split-content")
             .title("笔记列表")
-            .header_visible(false)
+            .header_visible(show_col_header)
             .child(
                 view()
                     .flex_1()
@@ -136,7 +142,7 @@ pub fn render() -> impl IntoElement {
         nsh_base::nav_page()
             .key("split-detail")
             .title("详情")
-            .header_visible(false)
+            .header_visible(show_col_header)
             .child(
                 view()
                     .flex_1()
@@ -223,6 +229,21 @@ pub fn render() -> impl IntoElement {
                                 .on_press(move |_: &_| visibility.set(ColumnVisibility::All))
                                 .child("全部展开"),
                         )
+                        .child(when(triple, move || {
+                            ui::button()
+                                .variant(move || {
+                                    if visibility.get() == ColumnVisibility::DoubleColumn {
+                                        ui::ButtonVariant::Default
+                                    } else {
+                                        ui::ButtonVariant::Outline
+                                    }
+                                })
+                                .size(ui::Size::Sm)
+                                .on_press(move |_: &_| {
+                                    visibility.set(ColumnVisibility::DoubleColumn)
+                                })
+                                .child("双栏展开")
+                        }))
                         .child(
                             ui::button()
                                 .variant(move || {
@@ -251,7 +272,7 @@ pub fn render() -> impl IntoElement {
                         ),
                 )
                 .child(note(
-                    "iPadOS / iOS 上底层使用原生 UISplitViewController；桌面与窄屏自动切换为自适应分栏或单栏紧凑态。",
+                    "iPadOS / iOS 底层使用原生 UISplitViewController（默认双栏平铺；切至三栏后 iPadOS 26 原生侧栏以液态玻璃悬浮层呈现，可通过列顶栏系统按钮或「双栏展开」收起）。",
                 )),
                     ),
                 ),

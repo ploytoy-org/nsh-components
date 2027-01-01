@@ -1,8 +1,8 @@
 use block2::RcBlock;
 use nsh_core::JsonValue;
 use nsh_platform_ios::{ComponentContext, Components, NativeComponent};
-use objc2::{MainThreadMarker, Message, rc::Retained};
-use objc2_foundation::NSString;
+use objc2::{AnyThread, MainThreadMarker, Message, rc::Retained, runtime::AnyObject};
+use objc2_foundation::{NSAttributedString, NSDictionary, NSString};
 use objc2_ui_kit::*;
 use std::{ptr::NonNull, rc::Rc};
 
@@ -86,7 +86,9 @@ impl Control {
                 slider.setMaximumValue(100.);
                 Widget::Slider(slider)
             }
-            _ => Widget::Button(UIButton::buttonWithType(UIButtonType::System, marker)),
+            // 使用 UIButtonType::Custom 承载 UIButtonConfiguration（与 UIButton(configuration:) 一致），
+            // 避免 UIButtonType::System 在 iOS 26+ 液态玻璃按钮按下时叠加传统 0.2 透明度淡化导致字/图标几乎不可见。
+            _ => Widget::Button(UIButton::buttonWithType(UIButtonType::Custom, marker)),
         };
         let events = if matches!(widget, Widget::Button(_)) {
             UIControlEvents::PrimaryActionTriggered
@@ -198,7 +200,28 @@ impl Control {
         if let Some(fg) = icon_color {
             config.setBaseForegroundColor(Some(fg));
         }
-        config.setTitle(Some(&NSString::from_str(&self.label)));
+        let title_str = NSString::from_str(&self.label);
+        // iOS 26+ 液态玻璃按钮按下时系统高亮光斑较亮，且默认状态转换器会把普通文本前景色大幅淡化。
+        // 启用态下通过 NSAttributedString 显式锁定前景色，保证按下时文字与图标均保持清晰可读。
+        if force_original_symbol
+            && !self.disabled
+            && !self.label.is_empty()
+            && let Some(fg) = icon_color
+        {
+            let key = unsafe { NSForegroundColorAttributeName };
+            let obj: &AnyObject = fg.as_ref();
+            let attrs = NSDictionary::from_slices(&[key], &[obj]);
+            let attributed = unsafe {
+                NSAttributedString::initWithString_attributes(
+                    NSAttributedString::alloc(),
+                    &title_str,
+                    Some(&attrs),
+                )
+            };
+            config.setAttributedTitle(Some(&attributed));
+        } else {
+            config.setTitle(Some(&title_str));
+        }
         if !self.symbol.is_empty()
             && let Some(image) = UIImage::systemImageNamed(&NSString::from_str(&self.symbol))
         {

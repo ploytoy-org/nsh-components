@@ -84,8 +84,7 @@ pub(super) fn entries(
             let children = entries(&item.items, item.single_selection, disabled, close, select);
             if item.inline {
                 if index > 0 {
-                    // 上游分隔线默认向两侧延伸到浮层边缘，负边距会撑宽滚动内容。
-                    rows = rows.child(ui::dropdown_menu_separator().mx(px(0.)));
+                    rows = rows.child(ui::dropdown_menu_separator());
                 }
                 if !label.is_empty() {
                     rows = rows.child(ui::dropdown_menu_label().child(label));

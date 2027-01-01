@@ -272,7 +272,7 @@ pub fn render() -> impl IntoElement {
                             "原生删除",
                             DestructiveGlass,
                             false,
-                            (120., 44.),
+                            (136., 44.),
                             Some("trash"),
                             increment,
                         ))

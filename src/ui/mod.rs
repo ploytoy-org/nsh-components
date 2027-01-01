@@ -147,10 +147,10 @@ pub use nsh_ui::{
     description_term, dialog, dialog_close, dialog_content, dialog_description, dialog_footer,
     dialog_header, dialog_title, dismiss_toast, dropdown_menu, dropdown_menu_checkbox_item,
     dropdown_menu_group, dropdown_menu_item, dropdown_menu_label, dropdown_menu_radio_group,
-    dropdown_menu_radio_item, dropdown_menu_separator, dropdown_menu_shortcut, dropdown_menu_sub,
-    dropdown_menu_sub_trigger, empty, empty_content, empty_description, empty_header, empty_media,
-    empty_title, field, field_content, field_description, field_error, field_group, field_label,
-    field_legend, field_separator, field_set, field_title, file_upload, file_upload_description,
+    dropdown_menu_radio_item, dropdown_menu_shortcut, dropdown_menu_sub, dropdown_menu_sub_trigger,
+    empty, empty_content, empty_description, empty_header, empty_media, empty_title, field,
+    field_content, field_description, field_error, field_group, field_label, field_legend,
+    field_separator, field_set, field_title, file_upload, file_upload_description,
     file_upload_dropzone, file_upload_item, file_upload_list, file_upload_title,
     file_upload_trigger, filter_chip, hover_card, icon, input, input_group, input_group_addon,
     input_group_button, input_group_password_toggle, item, item_actions, item_content,
@@ -240,6 +240,13 @@ pub mod title_bar;
 pub use title_bar::*;
 pub mod toolbar;
 pub use toolbar::*;
+
+/// 菜单分组分隔线：覆盖 `nsh-ui` 默认的负水平外边距（`-mx menu-padding`），
+/// 避免在 iOS 移动端弹出菜单的滚动容器内撑宽内容导致左右拖拽出现轻微位移。
+pub fn dropdown_menu_separator() -> DropdownMenuSeparatorElement {
+    use nsh_core::prelude::{Styled, px};
+    nsh_ui::dropdown_menu_separator().mx(|| px(0.))
+}
 
 /// 跨平台应用根窗口：
 /// - 桌面端使用 `nsh_core::element::desktop::window()` 承载窗口标题与多窗口能力；
