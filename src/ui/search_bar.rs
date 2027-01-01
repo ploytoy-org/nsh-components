@@ -88,43 +88,77 @@ impl CollapsibleSearchScroll {
     /// 绑定页面主 `Scroll` 容器：驱动胶囊真实高度随滚动无变形收窄，并在半程松手时自动吸附到完全展开或完全隐藏。
     pub fn bind_scroll(&self, scroll: Scroll) -> Scroll {
         let this = self.clone();
+        self.bind_scroll_handles(scroll)
+            .on_scroll(move |event: &nsh_core::element::ScrollEvent| {
+                this.on_bound_scroll_y(event.offset.y.0);
+            })
+    }
+
+    /// 仅绑定 `element_ref`、`scroll_value` 与 `on_scroll_end`（供 `NativeList` 等需组合 `on_scroll` 的容器复用）。
+    pub(crate) fn bind_scroll_handles(&self, scroll: Scroll) -> Scroll {
         let on_scroll_end_this = self.clone();
         scroll
             .element_ref(&self.scroll_ref)
             .scroll_value(&self.scroll_y)
-            .on_scroll(move |event: &nsh_core::element::ScrollEvent| {
-                let y = event.offset.y.0;
-                this.last_y.replace(y);
-                if !this.active.get_untracked() {
-                    return;
-                }
-                let clamped = y.clamp(0.0, Self::COLLAPSE_DISTANCE);
-                if (this.clamped_scroll.get_untracked() - clamped).abs() > 0.05 {
-                    this.clamped_scroll.set(clamped);
-                }
-                let hidden = clamped >= Self::COLLAPSE_DISTANCE * 0.85;
-                if this.collapsed_hit.get_untracked() != hidden {
-                    this.collapsed_hit.set(hidden);
-                }
-            })
             .on_scroll_end(move |_: &Point<Points>| {
-                if !on_scroll_end_this.active.get_untracked()
-                    || on_scroll_end_this.focused.get_untracked()
-                {
-                    return;
-                }
-                let y = on_scroll_end_this.last_y.get();
-                if y > 0.5 && y < Self::COLLAPSE_DISTANCE - 0.5 {
-                    let target = if y < Self::COLLAPSE_DISTANCE * 0.5 {
-                        0.0
-                    } else {
-                        Self::COLLAPSE_DISTANCE
-                    };
-                    on_scroll_end_this
-                        .scroll_ref
-                        .scroll_to(Point::new(px(0.), px(target)), true);
-                }
+                on_scroll_end_this.snap_bound_scroll();
             })
+    }
+
+    /// 接收已绑定 `scroll_value` 的 NSH `Scroll` 的滚动偏移（不重复写 `scroll_y`）。
+    pub(crate) fn on_bound_scroll_y(&self, y: f32) {
+        self.last_y.replace(y);
+        if !self.active.get_untracked() {
+            return;
+        }
+        let clamped = y.clamp(0.0, Self::COLLAPSE_DISTANCE);
+        if (self.clamped_scroll.get_untracked() - clamped).abs() > 0.05 {
+            self.clamped_scroll.set(clamped);
+        }
+        let hidden = clamped >= Self::COLLAPSE_DISTANCE * 0.85;
+        if self.collapsed_hit.get_untracked() != hidden {
+            self.collapsed_hit.set(hidden);
+        }
+    }
+
+    /// 接收原生滚动容器（如 iOS `UICollectionView`）的滚动偏移，同步驱动 `scroll_y` 动画与胶囊高度。
+    #[cfg(target_os = "ios")]
+    pub(crate) fn update_scroll_y(&self, y: f32) {
+        self.last_y.replace(y);
+        if !self.active.get_untracked() {
+            return;
+        }
+        let clamped = y.clamp(0.0, Self::COLLAPSE_DISTANCE);
+        self.scroll_y.set(clamped);
+        if (self.clamped_scroll.get_untracked() - clamped).abs() > 0.05 {
+            self.clamped_scroll.set(clamped);
+        }
+        let hidden = clamped >= Self::COLLAPSE_DISTANCE * 0.85;
+        if self.collapsed_hit.get_untracked() != hidden {
+            self.collapsed_hit.set(hidden);
+        }
+    }
+
+    /// 供已绑定 NSH `Scroll` 在滚动结束时执行半程吸附。
+    pub(crate) fn snap_bound_scroll(&self) {
+        if !self.active.get_untracked() || self.focused.get_untracked() {
+            return;
+        }
+        let y = self.last_y.get();
+        if y > 0.5 && y < Self::COLLAPSE_DISTANCE - 0.5 {
+            let target = if y < Self::COLLAPSE_DISTANCE * 0.5 {
+                0.0
+            } else {
+                Self::COLLAPSE_DISTANCE
+            };
+            self.scroll_ref
+                .scroll_to(Point::new(px(0.), px(target)), true);
+        }
+    }
+
+    #[cfg(target_os = "ios")]
+    pub(crate) fn focused_signal(&self) -> Signal<bool> {
+        self.focused
     }
 }
 

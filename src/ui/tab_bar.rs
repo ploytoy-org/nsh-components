@@ -377,9 +377,10 @@ mod ios_controller {
 
         native("nsh-components/tab-bar")
             .w_full()
-            .h(move || {
-                // 存在底部附属条时扩大宿主命中区域以覆盖上方 UITabAccessory（含 iPad 底部边距），
-                // 宿主在 ObjC 层通过 pointInside 精确透传非胶囊区域触摸。
+            .flex_1()
+            .min_h(move || {
+                // 存在底部附属条时扩大宿主命中区域以覆盖上方 UITabAccessory（含 iPad 底部边距）；
+                // 当外层采用全屏 `inset_0()` 挂载并托管同级 `nav_stack()` 时，`flex_1()` 自动铺满全屏。
                 if accessory.get().is_some() {
                     px(164.)
                 } else {

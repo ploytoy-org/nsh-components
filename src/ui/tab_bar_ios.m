@@ -95,18 +95,29 @@ static UIImage *NSHCTabIconImage(NSDictionary *icon,
     return nil;
 }
 
-// 透明穿透占位视图：绝不拦截触摸，所有页面交互留给底层 NSH 视图。
+// 透明穿透占位视图：无托管子视图时不拦截触摸；托管导航栈时将触摸透传给子视图。
 @interface NSHCTabPassthroughView : UIView
 @end
 @implementation NSHCTabPassthroughView
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
+    for (UIView *sub in self.subviews) {
+        if (sub.hidden || sub.alpha < 0.01 || !sub.userInteractionEnabled) continue;
+        CGPoint p = [sub convertPoint:point fromView:self];
+        if ([sub pointInside:p withEvent:event]) return YES;
+    }
     return NO;
 }
 @end
 
-// 占位页面控制器：仅用于向 UITabBarController 提供 contentScrollView 滚动信号。
+// 占位页面控制器：
+// - 独立滚动页模式（如 Gallery TabBar 示例）：作为透明穿透视图，绑定同级 UIScrollView；
+// - 导航栈托管模式（如多 Tab 各自拥有 nav_stack()）：将当前活跃的 UINavigationController
+//   收编为子控制器，使 nav.tabBarController 指向 UITabBarController，同时完整保留大标题、
+//   顶栏滚动模糊与 iOS 26 原生底栏滚动收起（UITabBarMinimizeBehaviorOnScrollDown）。
 @interface NSHCTabPlaceholderVC : UIViewController
 @property(nonatomic,weak) UIScrollView *trackedScrollView;
+@property(nonatomic,weak) UINavigationController *hostedNav;
+@property(nonatomic,weak) UIView *hostedNavOriginalSuperview;
 @end
 @implementation NSHCTabPlaceholderVC
 - (void)loadView {
@@ -116,11 +127,53 @@ static UIImage *NSHCTabIconImage(NSDictionary *icon,
     v.opaque = NO;
     self.view = v;
 }
-- (UIScrollView *)contentScrollViewForEdge:(NSDirectionalRectEdge)edge {
-    if (edge == NSDirectionalRectEdgeBottom) {
-        return self.trackedScrollView;
+- (UIViewController *)childViewControllerForStatusBarHidden {
+    return self.hostedNav ?: [super childViewControllerForStatusBarHidden];
+}
+- (UIViewController *)childViewControllerForStatusBarStyle {
+    return self.hostedNav ?: [super childViewControllerForStatusBarStyle];
+}
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    if (self.hostedNav && self.hostedNav.view.superview == self.view) {
+        if (!CGRectEqualToRect(self.hostedNav.view.frame, self.view.bounds)) {
+            self.hostedNav.view.frame = self.view.bounds;
+        }
     }
-    return [super contentScrollViewForEdge:edge];
+}
+- (void)adoptNavigationController:(UINavigationController *)nav {
+    if (self.hostedNav == nav) return;
+    [self releaseNavigationControllerToOwner:nil];
+    if (!nav) return;
+    [self loadViewIfNeeded];
+    self.hostedNavOriginalSuperview = nav.view.superview;
+    if (nav.parentViewController && nav.parentViewController != self) {
+        [nav willMoveToParentViewController:nil];
+        [nav.view removeFromSuperview];
+        [nav removeFromParentViewController];
+    }
+    [self addChildViewController:nav];
+    nav.view.frame = self.view.bounds;
+    nav.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.view addSubview:nav.view];
+    [nav didMoveToParentViewController:self];
+    self.hostedNav = nav;
+}
+- (void)releaseNavigationControllerToOwner:(UIViewController *)fallbackOwner {
+    UINavigationController *nav = self.hostedNav;
+    UIView *origSuperview = self.hostedNavOriginalSuperview;
+    self.hostedNav = nil;
+    self.hostedNavOriginalSuperview = nil;
+    if (!nav || nav.parentViewController != self) return;
+    [nav willMoveToParentViewController:nil];
+    [nav.view removeFromSuperview];
+    [nav removeFromParentViewController];
+    if (fallbackOwner && origSuperview && origSuperview.window) {
+        [fallbackOwner addChildViewController:nav];
+        nav.view.frame = origSuperview.bounds;
+        [origSuperview addSubview:nav.view];
+        [nav didMoveToParentViewController:fallbackOwner];
+    }
 }
 - (void)bindScrollView:(UIScrollView *)scrollView {
     if (self.trackedScrollView == scrollView) return;
@@ -411,7 +464,15 @@ API_AVAILABLE(ios(26.0))
         [weak applyVisibilityAnimated:YES];
     };
     [self addSubview:_visibilityProxy];
+    [NSNotificationCenter.defaultCenter addObserver:self
+                                           selector:@selector(scheduleScrollViewResync)
+                                               name:@"NSHCScrollViewDidAppearNotification"
+                                             object:nil];
     return self;
+}
+
+- (void)dealloc {
+    [NSNotificationCenter.defaultCenter removeObserver:self];
 }
 
 - (UIViewController *)hostViewController {
@@ -459,7 +520,31 @@ API_AVAILABLE(ios(26.0))
     }
 }
 
-// 查找同级 NSH 页面中当前可见且最主要的垂直可滚动视图（兼容 NshScrollView 与 NativeList UICollectionView）。
+// 查找同级根控制器下的全屏 UINavigationController（多 Tab 各自挂载 nav_stack() 场景）。
+- (UINavigationController *)findPrimarySiblingNavigationController {
+    UIViewController *owner = [self hostViewController];
+    if (!owner || !owner.view) return nil;
+    // 优先检查 owner 下新挂载的导航栈（例如切换 Tab 后 NSH 新建的 nav_stack()）。
+    for (UIViewController *child in owner.childViewControllers) {
+        if (child == self.tabController) continue;
+        if ([child isKindOfClass:UINavigationController.class]) {
+            UINavigationController *nav = (UINavigationController *)child;
+            if (nav.isViewLoaded && !nav.view.hidden && nav.view.alpha > 0.01
+                && nav.viewControllers.count > 0) {
+                return nav;
+            }
+        }
+    }
+    for (NSHCTabPlaceholderVC *vc in self.placeholders) {
+        UINavigationController *hosted = vc.hostedNav;
+        if (hosted && hosted.parentViewController == vc && hosted.viewControllers.count > 0) {
+            return hosted;
+        }
+    }
+    return nil;
+}
+
+// 查找同级 NSH 页面或已托管导航栈中当前可见且最主要的垂直可滚动视图（兼容 NshScrollView 与 NativeList UICollectionView）。
 - (UIScrollView *)findPrimarySiblingScrollView {
     UIViewController *owner = [self hostViewController];
     if (!owner || !owner.view) return nil;
@@ -471,7 +556,14 @@ API_AVAILABLE(ios(26.0))
     while (queue.count > 0) {
         UIView *v = queue.firstObject;
         [queue removeObjectAtIndex:0];
-        if (v == self || v.hidden || v.alpha < 0.01) continue;
+        if (v.hidden || v.alpha < 0.01) continue;
+        if (v == self) {
+            // 若已将活跃导航栈收编进占位页，也要搜索其内部当前可见列表。
+            for (NSHCTabPlaceholderVC *vc in self.placeholders) {
+                if (vc.hostedNav.isViewLoaded) [queue addObject:vc.hostedNav.view];
+            }
+            continue;
+        }
         if ([v isKindOfClass:UITabBar.class] || [v isKindOfClass:UINavigationBar.class]) continue;
         if ([v isKindOfClass:UIScrollView.class]) {
             UIScrollView *sv = (UIScrollView *)v;
@@ -480,7 +572,10 @@ API_AVAILABLE(ios(26.0))
                 if (CGRectIntersectsRect(frameInRoot, visibleRect)) {
                     CGFloat overflow = MAX(0.0, sv.contentSize.height - sv.bounds.size.height);
                     BOOL isCollection = [sv isKindOfClass:UICollectionView.class] || [sv isKindOfClass:UITableView.class];
+                    CGFloat midX = CGRectGetMidX(frameInRoot);
+                    BOOL centeredOnScreen = midX >= 0.0 && midX <= visibleRect.size.width;
                     CGFloat score = sv.bounds.size.height
+                        + (centeredOnScreen ? 50000.0 : 0.0)
                         + (overflow > 1.0 ? 10000.0 : 0.0)
                         + (sv.alwaysBounceVertical || isCollection ? 500.0 : 0.0);
                     if (score > bestScore) {
@@ -498,11 +593,22 @@ API_AVAILABLE(ios(26.0))
 }
 
 - (void)syncContentScrollView {
+    UINavigationController *siblingNav = [self findPrimarySiblingNavigationController];
+    UIViewController *selected = self.tabController.selectedViewController;
+    if (siblingNav && [selected isKindOfClass:NSHCTabPlaceholderVC.class]) {
+        NSHCTabPlaceholderVC *selectedVC = (NSHCTabPlaceholderVC *)selected;
+        for (NSHCTabPlaceholderVC *vc in self.placeholders) {
+            if (vc != selectedVC && vc.hostedNav != nil) {
+                [vc releaseNavigationControllerToOwner:nil];
+            }
+        }
+        [selectedVC adoptNavigationController:siblingNav];
+    }
     UIScrollView *sv = [self findPrimarySiblingScrollView];
-    if (!sv) return;
     for (NSHCTabPlaceholderVC *vc in self.placeholders) {
-        if (vc.trackedScrollView != sv) {
-            [vc bindScrollView:sv];
+        UIScrollView *target = (vc == selected) ? sv : nil;
+        if (vc.trackedScrollView != target) {
+            [vc bindScrollView:target];
         }
     }
 }
@@ -513,6 +619,9 @@ API_AVAILABLE(ios(26.0))
         [weak syncContentScrollView];
     });
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        [weak syncContentScrollView];
+    });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 380 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
         [weak syncContentScrollView];
     });
 }
@@ -530,9 +639,23 @@ API_AVAILABLE(ios(26.0))
     [self attachIfNeeded];
 }
 
-// 只拦截落在系统 tabBar 或 bottomAccessory 上的触摸，其余全部穿透给底层 NSH 视图。
+- (BOOL)hasHostedNavigation {
+    for (NSHCTabPlaceholderVC *vc in self.placeholders) {
+        if (vc.hostedNav && vc.hostedNav.view.superview == vc.view) return YES;
+    }
+    return NO;
+}
+
+// 拦截落在系统 tabBar、bottomAccessory 或已托管导航栈上的触摸；独立叠层模式其余区域全部透传。
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
-    if (self.appHidden || self.navHidden || self.hidden) return NO;
+    if (self.hidden) return NO;
+    if ([self hasHostedNavigation]) {
+        CGPoint p = [self.tabController.view convertPoint:point fromView:self];
+        if ([self.tabController.view pointInside:p withEvent:event]) {
+            return YES;
+        }
+    }
+    if (self.appHidden || self.navHidden) return NO;
     UITabBar *bar = self.tabController.tabBar;
     if (bar && !bar.hidden && bar.alpha > 0.01) {
         CGPoint p = [bar convertPoint:point fromView:self];
@@ -555,7 +678,8 @@ API_AVAILABLE(ios(26.0))
 
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
     if (![self pointInside:point withEvent:event]) return nil;
-    UIView *target = [self.tabController.view hitTest:[self.tabController.view convertPoint:point fromView:self] withEvent:event];
+    CGPoint p = [self.tabController.view convertPoint:point fromView:self];
+    UIView *target = [self.tabController.view hitTest:p withEvent:event];
     if (target == self.tabController.view) return nil;
     return target;
 }
@@ -592,8 +716,12 @@ API_AVAILABLE(ios(26.0))
     self.tabController.view.tintColor = tint;
     self.tabController.tabBar.tintColor = tint;
 
+    BOOL wasHidden = self.appHidden;
     self.appHidden = [model[@"hidden"] boolValue];
     [self applyVisibilityAnimated:NO];
+    if (wasHidden && !self.appHidden) {
+        [self scheduleScrollViewResync];
+    }
 
     CGFloat scale = [self displayScale];
 
@@ -642,6 +770,10 @@ API_AVAILABLE(ios(26.0))
         || self.lastLabelsHidden != labelsHidden;
 
     if (rebuild) {
+        UIViewController *owner = [self hostViewController];
+        for (NSHCTabPlaceholderVC *vc in self.placeholders) {
+            [vc releaseNavigationControllerToOwner:owner];
+        }
         self.lastItems = items;
         self.lastSearchIndex = searchIndex;
         self.lastSearchProminent = searchProminent;
@@ -728,6 +860,11 @@ API_AVAILABLE(ios(26.0))
 }
 
 - (void)detach {
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+    UIViewController *owner = [self hostViewController];
+    for (NSHCTabPlaceholderVC *vc in self.placeholders) {
+        [vc releaseNavigationControllerToOwner:owner];
+    }
     self.emit = NULL;
     self.rasterize = NULL;
     self.freeRgba = NULL;

@@ -87,6 +87,7 @@ pub(super) struct IosTableOptions {
     pub(super) leading_title: Option<String>,
     pub(super) item_padding: Option<Reactive<EdgeInsets>>,
     pub(super) card_layout: Option<Reactive<ListCardLayout>>,
+    pub(super) collapsible_search: Option<ui::CollapsibleSearchScroll>,
 }
 
 pub(super) fn table(
@@ -105,6 +106,7 @@ pub(super) fn table(
         leading_title,
         item_padding,
         card_layout,
+        collapsible_search,
     } = options;
     let revision = signal(0u32);
     let picking_color = signal(None::<(String, [f32; 4])>);
@@ -120,6 +122,7 @@ pub(super) fn table(
     let refreshable = on_refresh.is_some();
     // 旧机型在 Rust 侧统一反馈，关闭 table.m 的整行轻触。
     let use_impact = !ui::haptics::legacy_ios();
+    let collapsible_snapshot = collapsible_search.clone();
     let snapshot = move || {
         let m = model.get();
         m.validate();
@@ -220,10 +223,19 @@ pub(super) fn table(
             ListCardHeight::Uniform => "uniform",
             ListCardHeight::Intrinsic => "intrinsic",
         };
+        let top_clearance = collapsible_snapshot
+            .as_ref()
+            .map_or(0.0_f32, |c| c.top_spacer().0);
+        let search_focused = collapsible_snapshot
+            .as_ref()
+            .is_some_and(|c| c.focused_signal().get());
         json!({
             "revision": revision.get(),
             "tintHeader": tint_header,
             "watchTitle": collapsed.is_some() && collapse_enabled.get(),
+            "watchScroll": collapsible_snapshot.is_some(),
+            "topClearance": top_clearance,
+            "searchFocused": search_focused,
             "leadingTitle": leading_title,
             "notifyActivation": feedback.0.is_some(),
             "delaysContentTouches": delays.as_ref().map(Reactive::get),
@@ -252,6 +264,14 @@ pub(super) fn table(
 
     let receive = move |e: &nsh_core::element::NativeEvent| {
         let v = &e.data;
+        if v.as_array().is_some_and(|a| a.len() == 2) && v[0] == "scroll" {
+            if let Some(ctrl) = &collapsible_search
+                && let Some(y) = v[1].as_f64()
+            {
+                ctrl.update_scroll_y(y as f32);
+            }
+            return;
+        }
         if v.as_array().is_some_and(|a| a.len() == 2) && v[0] == "largeTitle" {
             if collapse_enabled.get_untracked()
                 && let Some(state) = collapsed

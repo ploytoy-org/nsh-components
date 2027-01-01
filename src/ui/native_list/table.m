@@ -156,6 +156,11 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
 @property(nonatomic,assign) CGFloat keyboardOverlap;
 @property(nonatomic,assign) CGRect keyboardFrame;
 @property(nonatomic,assign) CGFloat clearance;
+@property(nonatomic,assign) CGFloat topClearance;
+@property(nonatomic,assign) BOOL watchScroll;
+@property(nonatomic,assign) BOOL searchFocused;
+@property(nonatomic,assign) CGFloat lastReportedScrollY;
+@property(nonatomic,assign) BOOL hasReportedScrollY;
 @property(nonatomic,assign) BOOL cards;
 @property(nonatomic,assign) BOOL plain;
 @property(nonatomic,assign) BOOL hasCheckedCard;
@@ -794,6 +799,7 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     // 若每次刷新选中数都切换回 Automatic，顶部偏移会反复跳动，打断 UIKit 连续选择。
     if (list.contentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentNever)
         target.top = list.safeAreaInsets.top;
+    target.top += self.topClearance;
     // 自动调整时 UIKit 已经预留了底部安全区，只补足键盘遮住的部分。
     CGFloat automatic = list.adjustedContentInset.bottom - current.bottom;
     target.bottom = MAX(target.bottom, MAX(self.clearance, self.keyboardOverlap) - automatic);
@@ -873,6 +879,9 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     [super viewDidAppear:animated];
     // 返回列表时，导航转场期间跳过的更新需要按当前栏高重新核对。
     self.reportedTitle = NO;
+    // 通知跨平台底栏重新绑定当前可见的主列表（兼容子页推入/弹出与 Tab 切换）。
+    [NSNotificationCenter.defaultCenter postNotificationName:@"NSHCScrollViewDidAppearNotification"
+                                                      object:self.collectionView];
     // UIKit 在 viewDidAppear 内仍可能持有刚结束的转场协调器。
     __weak typeof(self) weak = self;
     dispatch_async(dispatch_get_main_queue(), ^{ [weak syncLargeTitle:NO]; });
@@ -953,6 +962,27 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
 }
 - (void)scrollViewDidScroll:(UIScrollView *)scrollView {
     [self syncLargeTitle:YES];
+    if (self.watchScroll && self.emit && scrollView.window) {
+        CGFloat y = scrollView.contentOffset.y + scrollView.adjustedContentInset.top;
+        CGFloat clamped = MAX(-2.0, MIN(56.0, y));
+        if (!self.hasReportedScrollY || fabs(clamped - self.lastReportedScrollY) > 0.25) {
+            self.hasReportedScrollY = YES;
+            self.lastReportedScrollY = clamped;
+            NSData *data = [NSJSONSerialization dataWithJSONObject:@[@"scroll", @(clamped)] options:0 error:nil];
+            if (data) self.emit(self.context, data.bytes, data.length);
+        }
+    }
+}
+- (void)scrollViewWillEndDragging:(UIScrollView *)scrollView
+                     withVelocity:(CGPoint)velocity
+              targetContentOffset:(inout CGPoint *)targetContentOffset {
+    if (!self.watchScroll || self.searchFocused) return;
+    CGFloat top = scrollView.adjustedContentInset.top;
+    CGFloat targetY = targetContentOffset->y + top;
+    if (targetY > 0.5 && targetY < 45.5) {
+        CGFloat snap = (targetY < 23.0) ? 0.0 : 46.0;
+        targetContentOffset->y = snap - top;
+    }
 }
 - (void)syncLargeTitle:(BOOL)animated {
     if (!self.watchTitle || self.collectionView.isEditing || !self.emit || !self.collectionView.window) return;
@@ -1152,6 +1182,9 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     self.tintHeader = [model[@"tintHeader"] boolValue];
     self.notifyTitle = [model[@"watchTitle"] boolValue];
     if (!self.notifyTitle) self.reportedTitle = NO;
+    self.watchScroll = [model[@"watchScroll"] boolValue];
+    self.searchFocused = [model[@"searchFocused"] boolValue];
+    if (!self.watchScroll) self.hasReportedScrollY = NO;
     self.leadingTitle = [model[@"leadingTitle"] isKindOfClass:NSString.class] ? model[@"leadingTitle"] : nil;
     self.watchTitle = self.notifyTitle || self.leadingTitle.length;
     BOOL tintChanged = !(self.accentColor && [self.accentColor isEqual:tint]);
@@ -1312,6 +1345,7 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     }
     if (structural && self.watchTitle && !editing && previous.numberOfItems) [self restoreLargeTitleAtTop];
     if (editing || self.opened || (self.tapped && !NSHListCanHighlight(rows[self.tapped]))) self.tapped = nil;
+    [self syncScrollInsets];
     [self restore];
 }
 @end
@@ -1415,7 +1449,8 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     UIResponder *owner = self.nextResponder;
     while (owner && ![owner isKindOfClass:UIViewController.class]) owner = owner.nextResponder;
     if (!owner) return;
-    if (owner != self.controller.parentViewController) {
+    BOOL attachedNewOwner = (owner != self.controller.parentViewController);
+    if (attachedNewOwner) {
         [self unlink];
         UIViewController *page = (UIViewController *)owner;
         [page addChildViewController:self.controller];
@@ -1426,6 +1461,10 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     }
     [self syncNavigationContentScrollView];
     [self syncSheetBackground];
+    if (attachedNewOwner) {
+        [NSNotificationCenter.defaultCenter postNotificationName:@"NSHCScrollViewDidAppearNotification"
+                                                          object:self.controller.collectionView];
+    }
 }
 - (void)syncHeaderTint {
     if (!self.controller.emit) return;
@@ -1448,6 +1487,8 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     [self syncHeaderTint];
     [self syncNavigationContentScrollView];
     [self syncSheetBackground];
+    [NSNotificationCenter.defaultCenter postNotificationName:@"NSHCScrollViewDidAppearNotification"
+                                                      object:self.controller.collectionView];
 }
 @end
 
@@ -1475,6 +1516,7 @@ void nsh_table_update(NSHListHost *host,const uint8_t *bytes,size_t length) {
         host.cards = cards;
     }
     host.controller.clearance = [model[@"clearance"] doubleValue];
+    host.controller.topClearance = [model[@"topClearance"] doubleValue];
     [host attach];
     [host.controller update:model];
     __weak NSHListHost *weak = host;

@@ -713,6 +713,7 @@ pub struct NativeListOptions {
     leading_title: Option<String>,
     tint_header: bool,
     exit_edit: Option<std::rc::Rc<dyn Fn()>>,
+    collapsible_search: Option<ui::CollapsibleSearchScroll>,
 }
 
 #[derive(Clone, Copy)]
@@ -837,6 +838,14 @@ impl NativeListOptions {
         self
     }
 
+    /// 绑定顶部可折叠搜索栏控制器（[`ui::CollapsibleSearchScroll`]）：
+    /// 自动在列表顶部预留搜索栏占位空间，并将滚动偏移与半程吸附同步给 [`ui::SearchBar`]
+    /// （同时支持 iOS 原生 `UICollectionView` 与 Android / 桌面端 Basic 列表）。
+    pub fn collapsible_search(mut self, controller: ui::CollapsibleSearchScroll) -> Self {
+        self.collapsible_search = Some(controller);
+        self
+    }
+
     #[cfg(feature = "gallery")]
     pub(crate) fn demo_feedback(mut self, enabled: Signal<bool>) -> Self {
         self.feedback = RowFeedback(Some(enabled));
@@ -919,6 +928,7 @@ pub fn native_list_with_options(
         leading_title,
         tint_header,
         exit_edit,
+        collapsible_search,
     } = options;
     #[cfg(not(target_os = "ios"))]
     let _ = (tint_header, leading_title);
@@ -1003,6 +1013,7 @@ pub fn native_list_with_options(
                 leading_title,
                 item_padding,
                 card_layout,
+                collapsible_search,
             },
         );
     }
@@ -1023,6 +1034,7 @@ pub fn native_list_with_options(
             }
         }
     };
+    let collapsible_make = collapsible_search.clone();
     let make_list = move || {
         let android = nsh_core::element::os() == nsh_core::platform::Os::Android;
         let mut list = ui::page_scroll(scroll())
@@ -1044,6 +1056,11 @@ pub fn native_list_with_options(
                     },
                 ))
             });
+        if let Some(ctrl) = &collapsible_make {
+            list = ctrl
+                .bind_scroll_handles(list)
+                .child(view().flex_shrink_0().h(ctrl.top_spacer()));
+        }
         if let Some(delays) = &delays {
             list = list.delays_content_touches(delays.clone());
         }
@@ -1072,9 +1089,13 @@ pub fn native_list_with_options(
     };
     let Some(refresh) = on_refresh else {
         let list = make_list();
-        return if collapsed.is_some() {
+        return if collapsed.is_some() || collapsible_search.is_some() {
+            let collapsible_scroll = collapsible_search.clone();
             list.on_scroll(move |event: &nsh_core::element::ScrollEvent| {
                 update_collapsed(event.offset.y.max(px(0.)));
+                if let Some(ctrl) = &collapsible_scroll {
+                    ctrl.on_bound_scroll_y(event.offset.y.0);
+                }
             })
             .into_element()
         } else {
@@ -1088,12 +1109,16 @@ pub fn native_list_with_options(
     let owner = nsh_core::element::Owner::current();
     let refresh = std::rc::Rc::new(refresh);
     dynamic(move || {
+        let collapsible_scroll = collapsible_search.clone();
         let list = make_list()
             .content_offset(point(px(0.), offset.get()))
             .on_scroll(move |event: &nsh_core::element::ScrollEvent| {
                 let y = event.offset.y.max(px(0.));
                 offset.replace(y);
                 update_collapsed(y);
+                if let Some(ctrl) = &collapsible_scroll {
+                    ctrl.on_bound_scroll_y(event.offset.y.0);
+                }
             });
         if enabled.get() {
             let refresh = refresh.clone();
