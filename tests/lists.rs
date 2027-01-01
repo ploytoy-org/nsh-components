@@ -1514,6 +1514,16 @@ mod gallery_test {
         // Android 返回键在编辑态下退出多选并隐藏底部操作栏。
         bar.back().unwrap();
         bar.wait_for("text:已退出多选模式").unwrap();
+        // 重新进入编辑后，选择数量变化应实时刷新左右操作按钮的启用状态。
+        bar.press("text:进入编辑").unwrap();
+        bar.wait_for("text:已选 0 项").unwrap();
+        bar.press("text:架构设计.md").unwrap();
+        bar.wait_for("text:已选 1 项").unwrap();
+        bar.press("text:周报草稿.md").unwrap();
+        bar.wait_for("text:已选 2 项").unwrap();
+        bar.press("text:删除").unwrap();
+        bar.wait_for("text:已删除 2 项").unwrap();
+        bar.wait_for("text:已选 0 项").unwrap();
     }
 }
 

@@ -74,7 +74,12 @@ fn TabBarDemoBody(props: TabBarDemoBodyProps, cx: Scope<NoEvent>) -> impl IntoEl
         .pl(move || cx.insets().left + px(16.))
         .pr(move || cx.insets().right + px(16.))
         .pb(move || {
-            cx.insets().bottom + if has_accessory.get() { px(176.) } else { px(120.) }
+            cx.insets().bottom
+                + if has_accessory.get() {
+                    px(176.)
+                } else {
+                    px(120.)
+                }
         })
         .gap_4()
         .child(props.children)

@@ -108,23 +108,25 @@ pub fn render() -> impl IntoElement {
             },
         ))
         .child(when(editing, move || {
-            let count = selected_count.get();
-            let leading = ui::dropdown()
-                .label("更多操作")
-                .disabled(count != 1)
-                .trigger(
-                    ui::selection_toolbar_button("更多", || {})
-                        .icon(ui::IconName::Ellipsis)
-                        .symbol("ellipsis")
-                        .disabled(count != 1),
-                )
-                .items(vec![
-                    ui::DropdownItem::new("rename", "重命名"),
-                    ui::DropdownItem::new("details", "查看详情"),
-                ])
-                .on_select(move |action: &SharedString| {
-                    last.set(format!("触发更多操作：{action}"));
-                });
+            let leading = dynamic(move || {
+                let disabled = selected_count.get() != 1;
+                ui::dropdown()
+                    .label("更多操作")
+                    .disabled(disabled)
+                    .trigger(
+                        ui::selection_toolbar_button("更多", || {})
+                            .icon(ui::IconName::Ellipsis)
+                            .symbol("ellipsis")
+                            .disabled(disabled),
+                    )
+                    .items(vec![
+                        ui::DropdownItem::new("rename", "重命名"),
+                        ui::DropdownItem::new("details", "查看详情"),
+                    ])
+                    .on_select(move |action: &SharedString| {
+                        last.set(format!("触发更多操作：{action}"));
+                    })
+            });
 
             let trailing = ui::selection_toolbar_button("删除", move || {
                 let removed = model.with_untracked(|m| m.selected.len());
@@ -140,7 +142,7 @@ pub fn render() -> impl IntoElement {
             .icon(ui::IconName::Trash2)
             .symbol("trash")
             .tone(SelectionToolbarTone::Destructive)
-            .disabled(count == 0);
+            .disabled(move || selected_count.get() == 0);
 
             ui::selection_toolbar(leading, trailing)
                 .center(note(move || format!("已选 {} 项", selected_count.get())))

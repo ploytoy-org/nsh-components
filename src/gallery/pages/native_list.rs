@@ -1221,60 +1221,68 @@ fn large_title_demo_page(
                     .menu(menus),
             ]
         })
-        .header_right_items(move || vec![HeaderItem::new("返回").on_press(close)])
-        .header_left(view().pl(px(10.)).child(dynamic(move || {
-            let current = workspace.get();
-            let show_title = linkage_on.get() && !collapsed.get();
-            ui::native_select(
-                WORKSPACES
-                    .iter()
-                    .map(|&name| ui::SelectItem::new(name, name))
-                    .collect(),
-            )
-            .mode(ui::SelectMode::Dropdown)
-            .native_trigger(true)
-            .trigger_arrow(false)
-            .trigger(
-                view()
-                    .flex_row()
-                    .items_center()
-                    .gap_1()
-                    .px_2()
-                    .py_1()
-                    .rounded_full()
-                    .child(
-                        ui::icon()
-                            .name(ui::IconName::Folder)
-                            .w(px(18.))
-                            .h(px(18.))
-                            .text_color(|| theme().primary),
-                    )
-                    .when(show_title, |v| {
-                        v.child(
-                            text(current.clone())
-                                .text_size(px(14.))
-                                .font_weight(FontWeight::MEDIUM)
+        .header_right_items(move || {
+            vec![
+                HeaderItem::new("返回")
+                    .key("gallery.large-title.back")
+                    .on_press(close),
+            ]
+        })
+        .when(current_os != nsh_core::platform::Os::Ios, |page| {
+            page.header_left(view().pl(px(10.)).child(dynamic(move || {
+                let current = workspace.get();
+                let show_title = linkage_on.get() && !collapsed.get();
+                ui::native_select(
+                    WORKSPACES
+                        .iter()
+                        .map(|&name| ui::SelectItem::new(name, name))
+                        .collect(),
+                )
+                .mode(ui::SelectMode::Dropdown)
+                .native_trigger(true)
+                .trigger_arrow(false)
+                .trigger(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .px_2()
+                        .py_1()
+                        .rounded_full()
+                        .child(
+                            ui::icon()
+                                .name(ui::IconName::Folder)
+                                .w(px(18.))
+                                .h(px(18.))
                                 .text_color(|| theme().primary),
                         )
-                    }),
+                        .when(show_title, |v| {
+                            v.child(
+                                text(current.clone())
+                                    .text_size(px(14.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(|| theme().primary),
+                            )
+                        }),
+                )
+                .bind(
+                    move || Some(SharedString::from(workspace.get())),
+                    move |id| workspace.set(id.to_string()),
+                )
+            })))
+            .header_right(
+                ui::button()
+                    .variant(ui::ButtonVariant::Ghost)
+                    .size(ui::Size::Md)
+                    .on_press(move |_: &_| close())
+                    .child(
+                        text("返回")
+                            .text_size(px(16.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(|| theme().primary),
+                    ),
             )
-            .bind(
-                move || Some(SharedString::from(workspace.get())),
-                move |id| workspace.set(id.to_string()),
-            )
-        })))
-        .header_right(
-            ui::button()
-                .variant(ui::ButtonVariant::Ghost)
-                .size(ui::Size::Md)
-                .on_press(move |_: &_| close())
-                .child(
-                    text("返回")
-                        .text_size(px(16.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(|| theme().primary),
-                ),
-        )
+        })
         .header(desktop_nav_header(
             workspace.get_untracked(),
             Some(close),

@@ -149,7 +149,7 @@ pub struct SelectionToolbarButton {
     icon: Option<nsh_ui::IconName>,
     symbol: Option<&'static str>,
     tone: SelectionToolbarTone,
-    disabled: bool,
+    disabled: Reactive<bool>,
     on_press: Rc<dyn Fn()>,
 }
 
@@ -163,7 +163,7 @@ pub fn selection_toolbar_button(
         icon: None,
         symbol: None,
         tone: SelectionToolbarTone::Default,
-        disabled: false,
+        disabled: Reactive::Static(false),
         on_press: Rc::new(on_press),
     }
 }
@@ -187,9 +187,9 @@ impl SelectionToolbarButton {
         self
     }
 
-    /// 设置是否禁用。
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
+    /// 设置是否禁用（支持静态 `bool` 或响应式闭包）。
+    pub fn disabled(mut self, disabled: impl IntoReactive<bool>) -> Self {
+        self.disabled = disabled.into_reactive();
         self
     }
 }
@@ -198,6 +198,7 @@ impl IntoElement for SelectionToolbarButton {
     fn into_element(self) -> AnyElement {
         let on_press = self.on_press;
         let destructive = self.tone == SelectionToolbarTone::Destructive;
+        let disabled = self.disabled;
 
         if ui::ios_glass_available() {
             let style = if destructive {
@@ -205,15 +206,18 @@ impl IntoElement for SelectionToolbarButton {
             } else {
                 SystemButtonStyle::Glass
             };
-            let press = on_press.clone();
-            return ui::system_button_with_size(
-                "",
-                style,
-                self.disabled,
-                (48., 48.),
-                self.symbol,
-                move || press(),
-            )
+            let symbol = self.symbol;
+            return dynamic(move || {
+                let press = on_press.clone();
+                ui::system_button_with_size(
+                    "",
+                    style,
+                    disabled.get(),
+                    (48., 48.),
+                    symbol,
+                    move || press(),
+                )
+            })
             .into_element();
         }
 
@@ -231,7 +235,7 @@ impl IntoElement for SelectionToolbarButton {
         nsh_ui::button()
             .variant(nsh_ui::ButtonVariant::Ghost)
             .size(nsh_ui::Size::Md)
-            .disabled(self.disabled)
+            .disabled(disabled)
             .accessibility_label(label.clone())
             .on_press(move |_: &_| press())
             .child(

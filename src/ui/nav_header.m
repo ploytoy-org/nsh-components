@@ -147,8 +147,7 @@ static BOOL NSHIsStandardBarItemEligibleForGlassWrap(UIBarButtonItem *button) {
     return button.title.length > 0 || button.image != nil;
 }
 
-static BOOL NSHIsPadSheetPage(UIViewController *page) {
-    if (UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPad) return NO;
+static BOOL NSHIsSheetPage(UIViewController *page) {
     UIViewController *root = page;
     while (root.parentViewController) root = root.parentViewController;
     return root.presentingViewController != nil && root.sheetPresentationController != nil;
@@ -156,6 +155,7 @@ static BOOL NSHIsPadSheetPage(UIViewController *page) {
 
 static NSArray<UIBarButtonItem *> *NSHSyncBarItemArray(NSArray<UIBarButtonItem *> *items,
                                                        UIColor *color,
+                                                       BOOL wrapGlass,
                                                        BOOL padSheet,
                                                        BOOL trailing,
                                                        BOOL *changedOut) {
@@ -168,7 +168,9 @@ static NSArray<UIBarButtonItem *> *NSHSyncBarItemArray(NSArray<UIBarButtonItem *
             [next addObject:button];
             continue;
         }
-        if (NSHIsStandardBarItemEligibleForGlassWrap(button)) {
+        // 仅在 NativeSheet 导航栏中包装标准 UIBarButtonItem，解决 Sheet 内长按按钮前景色发白；
+        // 常规导航页保留 UIKit 原生项，避免大标题折叠联动刷新标题栏时打断玻璃过渡动画或触发右侧按钮重挂。
+        if (wrapGlass && NSHIsStandardBarItemEligibleForGlassWrap(button)) {
             [next addObject:[NSHNavGlassBarItem itemWrapping:button color:color padSheet:padSheet trailing:trailing]];
             changed = YES;
             continue;
@@ -219,14 +221,15 @@ void NSHSyncNavigationHeaderTint(UIViewController *page, UIColor *color, BOOL ti
             next.tintColor = color;
             target.backBarButtonItem = next;
         }
-        BOOL padSheet = NSHIsPadSheetPage(page);
+        BOOL isSheet = NSHIsSheetPage(page);
+        BOOL padSheet = isSheet && UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad;
         BOOL leftChanged = NO;
-        NSArray<UIBarButtonItem *> *leftNext = NSHSyncBarItemArray(item.leftBarButtonItems, color, padSheet, NO, &leftChanged);
+        NSArray<UIBarButtonItem *> *leftNext = NSHSyncBarItemArray(item.leftBarButtonItems, color, isSheet, padSheet, NO, &leftChanged);
         if (leftChanged) {
             item.leftBarButtonItems = leftNext;
         }
         BOOL rightChanged = NO;
-        NSArray<UIBarButtonItem *> *rightNext = NSHSyncBarItemArray(item.rightBarButtonItems, color, padSheet, YES, &rightChanged);
+        NSArray<UIBarButtonItem *> *rightNext = NSHSyncBarItemArray(item.rightBarButtonItems, color, isSheet, padSheet, YES, &rightChanged);
         if (rightChanged) {
             item.rightBarButtonItems = rightNext;
         }
