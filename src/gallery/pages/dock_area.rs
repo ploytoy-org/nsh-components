@@ -460,3 +460,115 @@ pub fn render() -> impl IntoElement {
             ),
         )
 }
+
+/// 嵌入在「组件总览」中的内联预览（不挂载全屏 `DockArea`，避免其标签栏初始化 `reveal()` 带动外层总览页滚动）。
+pub fn render_inline() -> impl IntoElement {
+    let show_left = signal(true);
+    let show_right = signal(false);
+    let show_bottom = signal(false);
+
+    crate::gallery::section_desc(
+        "DockArea 自由停靠工作台",
+        "支持左/右/底停靠区、中央区多标签分屏拖拽拆合与 JSON 状态持久化；完整拖拽工作台请前往「组件示例 → DockArea」。",
+    )
+    .child(
+        ui::card_content()
+            .gap_3()
+            .child(
+                row()
+                    .child(
+                        ui::button()
+                            .variant(move || {
+                                if show_left.get() {
+                                    ui::ButtonVariant::Default
+                                } else {
+                                    ui::ButtonVariant::Outline
+                                }
+                            })
+                            .size(ui::Size::Sm)
+                            .on_press(move |_: &_| show_left.update(|v| *v = !*v))
+                            .child("左栏"),
+                    )
+                    .child(
+                        ui::button()
+                            .variant(move || {
+                                if show_right.get() {
+                                    ui::ButtonVariant::Default
+                                } else {
+                                    ui::ButtonVariant::Outline
+                                }
+                            })
+                            .size(ui::Size::Sm)
+                            .on_press(move |_: &_| show_right.update(|v| *v = !*v))
+                            .child("右栏"),
+                    )
+                    .child(
+                        ui::button()
+                            .variant(move || {
+                                if show_bottom.get() {
+                                    ui::ButtonVariant::Default
+                                } else {
+                                    ui::ButtonVariant::Outline
+                                }
+                            })
+                            .size(ui::Size::Sm)
+                            .on_press(move |_: &_| show_bottom.update(|v| *v = !*v))
+                            .child("底栏"),
+                    ),
+            )
+            .child(
+                view()
+                    .h(px(140.))
+                    .rounded(px(10.))
+                    .overflow_hidden()
+                    .border_1()
+                    .border_color(|| theme().border)
+                    .bg(|| theme().background)
+                    .child(
+                        view()
+                            .flex_1()
+                            .flex_row()
+                            .child(when(show_left, || {
+                                view()
+                                    .w(px(84.))
+                                    .p_2()
+                                    .bg(|| theme().sidebar)
+                                    .border_r_1()
+                                    .border_color(|| theme().border)
+                                    .child(note("文件目录"))
+                            }))
+                            .child(
+                                view()
+                                    .flex_1()
+                                    .p_2()
+                                    .gap_1()
+                                    .child(
+                                        text("架构设计.md | 实时预览")
+                                            .text_size(px(12.))
+                                            .font_weight(FontWeight::MEDIUM),
+                                    )
+                                    .child(note("中央区自由分屏与拖拽标签组")),
+                            )
+                            .child(when(show_right, || {
+                                view()
+                                    .w(px(76.))
+                                    .p_2()
+                                    .bg(|| theme().sidebar)
+                                    .border_l_1()
+                                    .border_color(|| theme().border)
+                                    .child(note("文档大纲"))
+                            })),
+                    )
+                    .child(when(show_bottom, || {
+                        view()
+                            .h(px(36.))
+                            .px_2()
+                            .justify_center()
+                            .bg(|| theme().sidebar)
+                            .border_t_1()
+                            .border_color(|| theme().border)
+                            .child(note("底部停靠区 · 构建输出"))
+                    })),
+            ),
+    )
+}

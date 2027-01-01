@@ -6,6 +6,166 @@
 @implementation NSHNavBackItem
 @end
 
+// iOS 26+ 液态玻璃导航栏的共享底座在持续按住时会把标准 UIBarButtonItem 的前景色冲淡至几乎不可见。
+// 用独立的 NSHNavGlassBarItem（initWithCustomView: UIButtonTypeCustom + glassButtonConfiguration，
+// 并设置 hidesSharedBackground = YES）替代标准项渲染，同时完整代理原 UIBarButtonItem 的点击与菜单。
+@interface NSHNavGlassBarItem : UIBarButtonItem
+@property(nonatomic, strong) UIBarButtonItem *sourceItem;
+@property(nonatomic, strong) UIButton *glassButton;
+@property(nonatomic, strong) UIColor *appliedColor;
+@property(nonatomic, copy) NSString *appliedTitle;
+@property(nonatomic, strong) UIImage *appliedImage;
+@property(nonatomic, assign) BOOL appliedEnabled;
+@end
+
+@implementation NSHNavGlassBarItem
+- (void)handlePrimaryAction:(id)sender {
+    UIBarButtonItem *src = self.sourceItem;
+    if (!src || !src.enabled) return;
+    if (src.target && src.action) {
+        [UIApplication.sharedApplication sendAction:src.action to:src.target from:src forEvent:nil];
+    }
+}
+
++ (instancetype)itemWrapping:(UIBarButtonItem *)source color:(UIColor *)color {
+    UIButton *btn = [UIButton buttonWithType:UIButtonTypeCustom];
+    NSHNavGlassBarItem *wrapped = [[NSHNavGlassBarItem alloc] initWithCustomView:btn];
+    wrapped.sourceItem = source;
+    wrapped.glassButton = btn;
+    if (@available(iOS 26.0, *)) {
+        wrapped.hidesSharedBackground = YES;
+    }
+    [btn addTarget:wrapped
+            action:@selector(handlePrimaryAction:)
+  forControlEvents:UIControlEventPrimaryActionTriggered];
+    [wrapped syncWithColor:color];
+    return wrapped;
+}
+
+- (void)syncWithColor:(UIColor *)color {
+    UIBarButtonItem *src = self.sourceItem;
+    UIButton *btn = self.glassButton;
+    if (!src || !btn) return;
+
+    NSString *title = src.title ?: @"";
+    UIImage *image = src.image;
+    BOOL enabled = src.enabled;
+    self.enabled = enabled;
+    btn.enabled = enabled;
+    NSString *a11yLabel = src.accessibilityLabel.length ? src.accessibilityLabel : title;
+    self.accessibilityLabel = a11yLabel;
+    btn.accessibilityLabel = a11yLabel;
+    self.accessibilityIdentifier = src.accessibilityIdentifier;
+    btn.accessibilityIdentifier = src.accessibilityIdentifier;
+    if (src.menu) {
+        btn.menu = src.menu;
+        btn.showsMenuAsPrimaryAction = YES;
+    } else if (btn.menu) {
+        btn.menu = nil;
+        btn.showsMenuAsPrimaryAction = NO;
+    }
+
+    UIColor *fg = enabled ? color : UIColor.tertiaryLabelColor;
+    BOOL needsConfig = !btn.configuration ||
+                       ![self.appliedColor isEqual:fg] ||
+                       ![self.appliedTitle isEqualToString:title] ||
+                       self.appliedImage != image ||
+                       self.appliedEnabled != enabled;
+    if (!needsConfig) return;
+
+    if (@available(iOS 26.0, *)) {
+        UIButtonConfiguration *cfg = [UIButtonConfiguration glassButtonConfiguration];
+        cfg.baseForegroundColor = fg;
+        cfg.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+        if (image) {
+            cfg.image = [image imageWithTintColor:fg renderingMode:UIImageRenderingModeAlwaysOriginal];
+        }
+        if (title.length > 0) {
+            NSDictionary *attrs = @{
+                NSForegroundColorAttributeName: fg,
+                NSFontAttributeName: [UIFont systemFontOfSize:17.0 weight:UIFontWeightMedium],
+            };
+            cfg.attributedTitle = [[NSAttributedString alloc] initWithString:title attributes:attrs];
+            // 保持与系统原生 44pt 液态玻璃胶囊一致的上下与左右内边距。
+            cfg.contentInsets = NSDirectionalEdgeInsetsMake(10.0, 16.0, 10.0, 16.0);
+        } else {
+            cfg.contentInsets = NSDirectionalEdgeInsetsMake(11.0, 11.0, 11.0, 11.0);
+        }
+        if (image && title.length > 0) {
+            cfg.imagePadding = 5.0;
+        }
+        btn.configuration = cfg;
+        btn.tintColor = fg;
+        [btn sizeToFit];
+        CGRect b = btn.bounds;
+        if (title.length == 0) {
+            b.size = CGSizeMake(44.0, 44.0);
+        } else if (b.size.height < 44.0) {
+            b.size.height = 44.0;
+        }
+        btn.bounds = b;
+    }
+    self.tintColor = fg;
+    self.appliedColor = fg;
+    self.appliedTitle = title;
+    self.appliedImage = image;
+    self.appliedEnabled = enabled;
+}
+@end
+
+static BOOL NSHIsStandardBarItemEligibleForGlassWrap(UIBarButtonItem *button) {
+    if (!button || button.customView) return NO;
+    if ([button isKindOfClass:NSHNavGlassBarItem.class]) return NO;
+    // NSHListCompactItem 交由 table.m 做大标题折叠/展开玻璃形变过渡，避免打断系统动画。
+    if ([NSStringFromClass(button.class) isEqualToString:@"NSHListCompactItem"]) return NO;
+    return button.title.length > 0 || button.image != nil;
+}
+
+static NSArray<UIBarButtonItem *> *NSHSyncBarItemArray(NSArray<UIBarButtonItem *> *items,
+                                                       UIColor *color,
+                                                       BOOL *changedOut) {
+    if (!items.count) return items;
+    NSMutableArray<UIBarButtonItem *> *next = [NSMutableArray arrayWithCapacity:items.count];
+    BOOL changed = NO;
+    for (UIBarButtonItem *button in items) {
+        if ([button isKindOfClass:NSHNavGlassBarItem.class]) {
+            [(NSHNavGlassBarItem *)button syncWithColor:color];
+            [next addObject:button];
+            continue;
+        }
+        if (NSHIsStandardBarItemEligibleForGlassWrap(button)) {
+            [next addObject:[NSHNavGlassBarItem itemWrapping:button color:color]];
+            changed = YES;
+            continue;
+        }
+        if (![button.tintColor isEqual:color]) {
+            button.tintColor = color;
+        }
+        // 图标加文字等导航项使用自定义 UIButton，单独锁定前景色与符号着色。
+        if ([button.customView isKindOfClass:UIButton.class]) {
+            UIButton *custom = (UIButton *)button.customView;
+            if (![custom.tintColor isEqual:color]) custom.tintColor = color;
+            UIButtonConfiguration *config = custom.configuration;
+            if (config && (![config.baseForegroundColor isEqual:color] ||
+                    (config.image.isSymbolImage && config.image.renderingMode != UIImageRenderingModeAlwaysOriginal))) {
+                config.baseForegroundColor = color;
+                if (config.title.length > 0) {
+                    config.attributedTitle = [[NSAttributedString alloc]
+                        initWithString:config.title
+                            attributes:@{NSForegroundColorAttributeName: color}];
+                }
+                if (config.image.isSymbolImage) {
+                    config.image = [config.image imageWithTintColor:color renderingMode:UIImageRenderingModeAlwaysOriginal];
+                }
+                custom.configuration = config;
+            }
+        }
+        [next addObject:button];
+    }
+    if (changedOut) *changedOut = changed;
+    return next;
+}
+
 void NSHSyncNavigationHeaderTint(UIViewController *page, UIColor *color, BOOL tintHeader, BOOL alignLeading) {
     UINavigationItem *item = page.navigationItem;
     if (!item) return;
@@ -24,47 +184,15 @@ void NSHSyncNavigationHeaderTint(UIViewController *page, UIColor *color, BOOL ti
             next.tintColor = color;
             target.backBarButtonItem = next;
         }
-        for (NSArray<UIBarButtonItem *> *items in @[item.leftBarButtonItems ?: @[], item.rightBarButtonItems ?: @[]]) {
-            for (UIBarButtonItem *button in items) {
-                BOOL tintChanged = ![button.tintColor isEqual:color];
-                if (tintChanged) {
-                    button.tintColor = color;
-                }
-                // iOS 26+ 液态玻璃导航按钮按下时系统高亮光斑较亮，模板符号与默认文本前景色容易被冲淡；
-                // 为启用态符号与文字项显式锁定前景色，确保按下反馈清晰可见。
-                if (button.enabled && !button.customView) {
-                    if (button.image.isSymbolImage &&
-                        (tintChanged || button.image.renderingMode != UIImageRenderingModeAlwaysOriginal)) {
-                        button.image = [button.image imageWithTintColor:color
-                                                          renderingMode:UIImageRenderingModeAlwaysOriginal];
-                    }
-                    if (button.title.length > 0 &&
-                        (tintChanged || ![button titleTextAttributesForState:UIControlStateHighlighted][NSForegroundColorAttributeName])) {
-                        NSDictionary *attrs = @{NSForegroundColorAttributeName: color};
-                        [button setTitleTextAttributes:attrs forState:UIControlStateNormal];
-                        [button setTitleTextAttributes:attrs forState:UIControlStateHighlighted];
-                    }
-                }
-                // 图标加文字的导航项使用自定义 UIButton，单独设置前景色与符号着色。
-                if ([button.customView isKindOfClass:UIButton.class]) {
-                    UIButton *custom = (UIButton *)button.customView;
-                    if (![custom.tintColor isEqual:color]) custom.tintColor = color;
-                    UIButtonConfiguration *config = custom.configuration;
-                    if (config && (![config.baseForegroundColor isEqual:color] ||
-                            (config.image.isSymbolImage && config.image.renderingMode != UIImageRenderingModeAlwaysOriginal))) {
-                        config.baseForegroundColor = color;
-                        if (config.title.length > 0) {
-                            config.attributedTitle = [[NSAttributedString alloc]
-                                initWithString:config.title
-                                    attributes:@{NSForegroundColorAttributeName: color}];
-                        }
-                        if (config.image.isSymbolImage) {
-                            config.image = [config.image imageWithTintColor:color renderingMode:UIImageRenderingModeAlwaysOriginal];
-                        }
-                        custom.configuration = config;
-                    }
-                }
-            }
+        BOOL leftChanged = NO;
+        NSArray<UIBarButtonItem *> *leftNext = NSHSyncBarItemArray(item.leftBarButtonItems, color, &leftChanged);
+        if (leftChanged) {
+            item.leftBarButtonItems = leftNext;
+        }
+        BOOL rightChanged = NO;
+        NSArray<UIBarButtonItem *> *rightNext = NSHSyncBarItemArray(item.rightBarButtonItems, color, &rightChanged);
+        if (rightChanged) {
+            item.rightBarButtonItems = rightNext;
         }
     } else if (alignLeading) {
         // iOS 26 以下图文导航项使用 plainButtonConfiguration，默认带 12 pt 左侧内边距。

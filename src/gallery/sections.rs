@@ -427,7 +427,9 @@ pub(super) fn overview_page() -> impl IntoElement {
                 .text_color(|| theme().muted_foreground),
         );
         for &(key, title, _) in group.items {
-            let body: AnyElement = if key == "glass-effect" {
+            let body: AnyElement = if key == "dock-area" {
+                pages::dock_area::render_inline().into_element()
+            } else if key == "glass-effect" {
                 pages::glass_effect::render_inline().into_element()
             } else if key == "floating-action-button" {
                 pages::floating_action_button::render_inline().into_element()

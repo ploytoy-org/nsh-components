@@ -113,3 +113,31 @@ fn context_menu_separator_does_not_overflow_scroll_width_on_ios() {
         "分隔线不应以负边距超出菜单项边界（否则 iOS 滚动容器会出现水平轻微位移）: sep={sep:?}, item={item:?}"
     );
 }
+
+#[component]
+fn OverviewProbe() -> impl IntoElement {
+    gallery::page("components")
+}
+
+#[test]
+fn overview_page_starts_at_top() {
+    let mut cfg = EngineConfig::new(nsh_testing::windowed_root::<OverviewProbe>());
+    cfg.viewport = nsh_core::Size::new(px(390.), px(844.));
+    cfg.environment.os = Os::Ios;
+    cfg.environment.idiom = Idiom::Phone;
+    let mut app = Headless::start(cfg).unwrap();
+    app.first_render().unwrap();
+    app.wait_for("text:原生扩展与自定义组件").unwrap();
+
+    let heading = app
+        .screen()
+        .layout("text:原生扩展与自定义组件")
+        .unwrap()
+        .unwrap()
+        .bounds;
+    let first_title = app.screen().layout("text:Button").unwrap().unwrap().bounds;
+    assert!(
+        heading.origin.y >= px(0.) && heading.origin.y < px(160.),
+        "组件总览打开时应位于顶部，heading={heading:?}, first_title={first_title:?}"
+    );
+}

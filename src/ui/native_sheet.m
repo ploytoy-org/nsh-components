@@ -148,7 +148,12 @@ static void *NSHCSheetCloseKVO = &NSHCSheetCloseKVO;
 }
 
 - (UIImage *)closeSymbolImage {
-    UIImage *base = [UIImage systemImageNamed:@"xmark"];
+    UIImageSymbolConfiguration *symCfg =
+        [UIImageSymbolConfiguration configurationWithPointSize:17.0
+                                                        weight:UIImageSymbolWeightMedium
+                                                         scale:UIImageSymbolScaleMedium];
+    UIImage *base = [UIImage systemImageNamed:@"xmark" withConfiguration:symCfg];
+    if (!base) base = [UIImage systemImageNamed:@"xmark"];
     if (!base) return nil;
     // iOS 26+ 液态玻璃导航按钮按下时会高亮发白并冲淡模板图标，显式使用 AlwaysOriginal 锁定前景色。
     if (self.closeTint) {
@@ -157,22 +162,45 @@ static void *NSHCSheetCloseKVO = &NSHCSheetCloseKVO;
     return base;
 }
 
+- (void)applyCloseButtonAppearance:(UIButton *)button {
+    if (@available(iOS 26.0, *)) {
+        UIButtonConfiguration *cfg = [UIButtonConfiguration glassButtonConfiguration];
+        cfg.image = [self closeSymbolImage];
+        cfg.baseForegroundColor = self.closeTint;
+        cfg.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+        // 显式提供四边内边距，让 UIButton 的 intrinsicContentSize 与系统 44x44 圆形液态玻璃按钮一致。
+        cfg.contentInsets = NSDirectionalEdgeInsetsMake(11.0, 11.0, 11.0, 11.0);
+        button.configuration = cfg;
+        button.tintColor = self.closeTint;
+        [button sizeToFit];
+        CGFloat side = MAX(44.0, MAX(button.bounds.size.width, button.bounds.size.height));
+        button.bounds = CGRectMake(0, 0, side, side);
+    }
+}
+
 - (NSHCSheetCloseItem *)makeCloseItem {
     NSHCSheetCloseItem *item;
+    NSString *label = self.closeLabel.length ? self.closeLabel : @"关闭";
     if (@available(iOS 26.0, *)) {
-        UIImage *image = [self closeSymbolImage];
-        item = [[NSHCSheetCloseItem alloc] initWithImage:image
-                                                   style:UIBarButtonItemStylePlain
-                                                  target:self
-                                                  action:@selector(handleClosePressed:)];
-        item.accessibilityLabel = self.closeLabel.length ? self.closeLabel : @"关闭";
+        // iOS 26+ UINavigationBar 默认共享玻璃底座在持续按住时会叠加发白淡化，导致按钮前景几乎消失。
+        // 隐藏共享底座（hidesSharedBackground = YES），改用 UIButtonTypeCustom + glassButtonConfiguration，
+        // 与系统原生液态玻璃按钮（Button 页已验证）保持一致的质感、按压缩放与持续高对比前景色。
+        UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
+        [self applyCloseButtonAppearance:button];
+        [button addTarget:self
+                   action:@selector(handleClosePressed:)
+         forControlEvents:UIControlEventPrimaryActionTriggered];
+        button.accessibilityLabel = label;
+        button.accessibilityIdentifier = @"nsh.sheet.close";
+        item = [[NSHCSheetCloseItem alloc] initWithCustomView:button];
+        item.hidesSharedBackground = YES;
+        item.accessibilityLabel = label;
     } else {
-        NSString *title = self.closeLabel.length ? self.closeLabel : @"关闭";
-        item = [[NSHCSheetCloseItem alloc] initWithTitle:title
+        item = [[NSHCSheetCloseItem alloc] initWithTitle:label
                                                    style:UIBarButtonItemStylePlain
                                                   target:self
                                                   action:@selector(handleClosePressed:)];
-        item.accessibilityLabel = title;
+        item.accessibilityLabel = label;
     }
     item.accessibilityIdentifier = @"nsh.sheet.close";
     if (self.closeTint) item.tintColor = self.closeTint;
@@ -206,6 +234,7 @@ static void *NSHCSheetCloseKVO = &NSHCSheetCloseKVO;
         if (@available(iOS 26.0, *)) {
             if (![existing.accessibilityLabel isEqualToString:label]) {
                 existing.accessibilityLabel = label;
+                existing.customView.accessibilityLabel = label;
             }
         } else {
             if (![existing.title isEqualToString:label]) {
@@ -216,7 +245,11 @@ static void *NSHCSheetCloseKVO = &NSHCSheetCloseKVO;
         if (self.closeTint && ![existing.tintColor isEqual:self.closeTint]) {
             existing.tintColor = self.closeTint;
             if (@available(iOS 26.0, *)) {
-                existing.image = [self closeSymbolImage];
+                if ([existing.customView isKindOfClass:UIButton.class]) {
+                    [self applyCloseButtonAppearance:(UIButton *)existing.customView];
+                } else {
+                    existing.image = [self closeSymbolImage];
+                }
             }
         }
     } else {
