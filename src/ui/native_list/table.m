@@ -762,7 +762,8 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     self.collectionView.dragDelegate = self;
     self.collectionView.dropDelegate = self;
     self.collectionView.dragInteractionEnabled = NO;
-    self.collectionView.reorderingCadence = UICollectionViewReorderingCadenceImmediate;
+    // 使用 Fast 节奏避免不等高行（如带副标题与不带副标题混排）在边界处发生 0ms 乒乓换位与连续震动。
+    self.collectionView.reorderingCadence = UICollectionViewReorderingCadenceFast;
     self.collectionView.backgroundColor = self.plain ? UIColor.systemBackgroundColor : UIColor.systemGroupedBackgroundColor;
     self.collectionView.alwaysBounceVertical = YES;
     self.collectionView.allowsSelectionDuringEditing = YES;
@@ -840,10 +841,20 @@ targetIndexPathForMoveOfItemFromOriginalIndexPath:(NSIndexPath *)originalIndexPa
 - (NSArray<UIDragItem *> *)collectionView:(UICollectionView *)collectionView
              itemsForBeginningDragSession:(id<UIDragSession>)session
                               atIndexPath:(NSIndexPath *)indexPath {
-    if (!self.reordering) return @[];
+    if (!self.reordering || collectionView.hasActiveDrop) return @[];
     NSString *key = [self.source itemIdentifierForIndexPath:indexPath];
     NSDictionary *row = key ? self.source.rows[key] : nil;
     if (!key || ![row[@"reorderable"] boolValue] || [row[@"disabled"] boolValue]) return @[];
+    UICollectionViewCell *cell = [collectionView cellForItemAtIndexPath:indexPath];
+    if (cell) {
+        [cell.layer removeAllAnimations];
+        cell.alpha = 1.0;
+        cell.contentView.alpha = 1.0;
+        for (UIView *sub in cell.contentView.subviews) {
+            sub.alpha = 1.0;
+        }
+        [cell layoutIfNeeded];
+    }
     self.draggingKey = key;
     self.draggingSection = [self.source sectionIdentifierForIndex:indexPath.section];
     NSItemProvider *provider = [[NSItemProvider alloc] initWithObject:key];
@@ -856,7 +867,13 @@ targetIndexPathForMoveOfItemFromOriginalIndexPath:(NSIndexPath *)originalIndexPa
       dragPreviewParametersForItemAtIndexPath:(NSIndexPath *)indexPath {
     UICollectionViewCell *cell = [collectionView cellForItemAtIndexPath:indexPath];
     if (!cell) return nil;
-    // 确保内容配置在 UIKit 截取拖拽预览前完成布局，并使用不透明卡片底色避免透明合成偶发白卡。
+    // 确保内容配置在 UIKit 截取拖拽预览前完成布局且不透明度已恢复为 1.0，避免刚落位再拎起截出淡白卡。
+    [cell.layer removeAllAnimations];
+    cell.alpha = 1.0;
+    cell.contentView.alpha = 1.0;
+    for (UIView *sub in cell.contentView.subviews) {
+        sub.alpha = 1.0;
+    }
     [cell layoutIfNeeded];
     UIDragPreviewParameters *params = [[UIDragPreviewParameters alloc] init];
     params.backgroundColor = self.plain ? UIColor.systemBackgroundColor : UIColor.secondarySystemGroupedBackgroundColor;
@@ -869,10 +886,6 @@ targetIndexPathForMoveOfItemFromOriginalIndexPath:(NSIndexPath *)originalIndexPa
     dragSessionWillBegin:(id<UIDragSession>)session {
     self.isDraggingReorder = YES;
     self.handledReorderInDrop = NO;
-    if (!self.reorderFeedback) {
-        self.reorderFeedback = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
-    }
-    [self.reorderFeedback impactOccurred];
 }
 
 - (void)collectionView:(UICollectionView *)collectionView
@@ -937,7 +950,8 @@ targetIndexPathForMoveOfItemFromOriginalIndexPath:(NSIndexPath *)originalIndexPa
             [snap moveItemWithIdentifier:key afterItemWithIdentifier:targetKey];
         }
         self.handledReorderInDrop = YES;
-        [self.source applySnapshot:snap animatingDifferences:YES];
+        // Drop 动画交由 dropCoordinator 独占执行，避免与 DiffableDataSource 淡入动画叠冲突导致原 cell 滞留半透明。
+        [self.source applySnapshot:snap animatingDifferences:NO];
         [self emitReorder:key section:sectionId from:sourcePath.item to:targetIdx];
     }
     NSIndexPath *finalPath = [NSIndexPath indexPathForItem:targetIdx inSection:sourcePath.section];

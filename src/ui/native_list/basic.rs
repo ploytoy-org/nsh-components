@@ -468,7 +468,7 @@ pub(super) fn body(
         let edges = safe_area_edges.clone();
         view()
             .on_layout(move |frame: &Bounds<Points>| {
-                reorder.set_safe_origin(frame.origin.x.0, frame.origin.y.0);
+                reorder.set_safe_layout(frame.origin.x.0, frame.origin.y.0, frame.size.height.0);
             })
             .child(
                 basic_list_safe_x()

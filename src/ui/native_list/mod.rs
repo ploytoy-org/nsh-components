@@ -1103,6 +1103,7 @@ pub fn native_list_with_options(
         let mut list = ui::page_scroll(scroll())
             .element_ref(&scroll_ref)
             .flex_1()
+            .scrollable(move || basic_reorder.active.with(Option::is_none))
             .when(navigation_page, ui::follow_sheet_header)
             .when(ios && navigation_page, |v| v.child(ios_navigation_inset()))
             .when(android, |v| {
@@ -1160,6 +1161,13 @@ pub fn native_list_with_options(
             .on_layout(move |frame: &Bounds<Points>| {
                 basic_reorder.set_viewport_height(frame.size.height.0);
             })
+            .claim_touches(TouchClaim::on_start().capture().ask(
+                move |req: &nsh_core::element::ClaimRequest| {
+                    if basic_reorder.is_dragging() {
+                        req.claim();
+                    }
+                },
+            ))
             .claim_touches(TouchClaim::on_move().capture().ask(
                 move |req: &nsh_core::element::ClaimRequest| {
                     if basic_reorder.is_dragging() {

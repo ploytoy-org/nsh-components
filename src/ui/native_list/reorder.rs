@@ -50,8 +50,9 @@ struct PendingDrag {
 #[derive(Default)]
 struct LayoutMetrics {
     safe_origin: (f32, f32),
+    safe_height: f32,
     body_origin: (f32, f32),
-    content_height: f32,
+    body_height: f32,
     viewport_height: f32,
     sections: HashMap<String, (f32, f32)>,
     /// `row_id -> (x_in_card, y_in_card, width, height)`
@@ -68,7 +69,9 @@ impl LayoutMetrics {
     }
 
     fn max_scroll(&self) -> f32 {
-        (self.content_height - self.viewport_height).max(0.0)
+        let content_height = (self.safe_origin.1 + self.safe_height)
+            .max(self.safe_origin.1 + self.body_origin.1 + self.body_height);
+        (content_height - self.viewport_height).max(0.0)
     }
 }
 
@@ -110,17 +113,18 @@ impl BasicReorder {
         self.metrics.get().borrow_mut().viewport_height = h.max(0.0);
     }
 
-    pub(super) fn set_safe_origin(self, x: f32, y: f32) {
+    pub(super) fn set_safe_layout(self, x: f32, y: f32, height: f32) {
         let m = self.metrics.get();
         let mut m = m.borrow_mut();
         m.safe_origin = (x, y);
+        m.safe_height = height;
     }
 
     pub(super) fn set_body_layout(self, x: f32, y: f32, height: f32) {
         let m = self.metrics.get();
         let mut m = m.borrow_mut();
         m.body_origin = (x, y);
-        m.content_height = (m.safe_origin.1 + y + height).max(height);
+        m.body_height = height;
     }
 
     pub(super) fn set_section_origin(self, section_id: &str, x: f32, y: f32) {
@@ -400,12 +404,18 @@ impl BasicReorder {
             return;
         };
 
-        // 2. 检查第一根手指是否抬起或取消 -> 提交排序结果。
+        // 2. 检查第一根手指是否抬起或取消 -> 提交排序结果；
+        //    第二根手指抬起/取消时绝不打断第一根手指的拖拽。
         let primary_point = touch.points.iter().find(|p| p.id == drag.pointer_id);
+        let other_changed = touch
+            .points
+            .iter()
+            .any(|p| p.id != drag.pointer_id && p.changed);
         let primary_ended = match (touch.phase, primary_point) {
-            (TouchPhase::Cancel, _) => true,
-            (TouchPhase::End, Some(p)) if p.changed => true,
-            (TouchPhase::End, None) => true,
+            (TouchPhase::Cancel, Some(p)) => p.changed,
+            (TouchPhase::Cancel, None) => !other_changed,
+            (TouchPhase::End, Some(p)) => p.changed,
+            (TouchPhase::End, None) => !other_changed,
             _ => false,
         };
         if primary_ended {
@@ -643,4 +653,145 @@ pub(super) fn floating_card_overlay(reorder: BasicReorder) -> impl IntoElement {
                 .child(row_view)
                 .into_element()
         }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nsh_core::TouchPoint;
+
+    fn touch_point(id: u32, y: f32, changed: bool) -> TouchPoint {
+        TouchPoint {
+            id,
+            target: nsh_core::NodeId::default(),
+            path: Vec::new(),
+            page: point(px(200.), px(y)),
+            location: point(px(200.), px(y)),
+            changed,
+            pointer_type: PointerType::Touch,
+            pressure: 0.5,
+            tilt_x: 0.0,
+            tilt_y: 0.0,
+            coalesced: Vec::new(),
+            eraser: false,
+            barrel: false,
+        }
+    }
+
+    fn touch_event(phase: TouchPhase, points: Vec<TouchPoint>) -> TouchEvent {
+        TouchEvent {
+            phase,
+            timestamp: 0.0,
+            points,
+            activated: None,
+            modifiers: Default::default(),
+        }
+    }
+
+    #[test]
+    fn second_finger_scrolls_without_interrupting_primary_drag() {
+        #[component]
+        fn Harness() -> impl IntoElement {
+            let mut sec = ListSection::new("s", "排序");
+            for i in 0..12 {
+                sec = sec.row(ListRow::new(format!("r{i}"), format!("行 {i}")));
+            }
+            let m = ListModel {
+                reordering: true,
+                sections: vec![sec],
+                ..ListModel::default()
+            };
+            let events = Rc::new(RefCell::new(Vec::<(String, ListAction)>::new()));
+            let events_out = events.clone();
+
+            let model = signal(m.clone());
+            let scroll_ref = element_ref();
+            let reorder = BasicReorder::new(scroll_ref);
+            reorder.set_viewport_height(400.0);
+            reorder.set_safe_layout(0.0, 0.0, 840.0);
+            reorder.set_body_layout(0.0, 0.0, 840.0);
+            reorder.set_section_origin("s", 0.0, 0.0);
+            for i in 0..12 {
+                reorder.set_row_rect(
+                    &format!("r{i}"),
+                    &Bounds::new(
+                        point(px(0.), px(i as f32 * 70.0)),
+                        Size::new(px(360.), px(70.)),
+                    ),
+                );
+            }
+
+            let send = move |id: &str, action: ListAction| {
+                events_out.borrow_mut().push((id.to_owned(), action));
+            };
+
+            // 第一根手指（id=1）拎起第 0 行
+            reorder.begin_drag(
+                model,
+                "s".into(),
+                0,
+                m.sections[0].rows[0].clone(),
+                false,
+                true,
+                1,
+                35.0,
+            );
+            assert!(reorder.is_dragging());
+
+            // 第二根手指（id=2）按下并向上滑动 280pt（列表向下滚 280pt），第一根手指不动
+            reorder.handle_touch(
+                &touch_event(
+                    TouchPhase::Start,
+                    vec![touch_point(1, 35.0, false), touch_point(2, 350.0, true)],
+                ),
+                model,
+                &send,
+            );
+            reorder.handle_touch(
+                &touch_event(
+                    TouchPhase::Move,
+                    vec![touch_point(1, 35.0, false), touch_point(2, 70.0, true)],
+                ),
+                model,
+                &send,
+            );
+            assert!(reorder.is_dragging());
+            assert!(reorder.scroll_y.get() >= 279.0);
+            assert!(reorder.active.get_untracked().unwrap().to_index >= 3);
+
+            // 第二根手指抬起（即使事件只携带 changed 的第二根手指），第一根手指拖拽仍不被打断
+            reorder.handle_touch(
+                &touch_event(TouchPhase::End, vec![touch_point(2, 70.0, true)]),
+                model,
+                &send,
+            );
+            assert!(reorder.is_dragging());
+            assert!(events.borrow().is_empty());
+
+            // 第一根手指抬起 -> 正式提交排序事件
+            reorder.handle_touch(
+                &touch_event(TouchPhase::End, vec![touch_point(1, 35.0, true)]),
+                model,
+                &send,
+            );
+            assert!(!reorder.is_dragging());
+
+            let fired = events.borrow();
+            assert_eq!(fired.len(), 1);
+            assert_eq!(fired[0].0, "r0");
+            match &fired[0].1 {
+                ListAction::Reorder { section, from, to } => {
+                    assert_eq!(section, "s");
+                    assert_eq!(*from, 0);
+                    assert!(*to >= 3);
+                }
+                other => panic!("unexpected action: {other:?}"),
+            }
+            text("ok")
+        }
+
+        let cfg = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Harness>());
+        let mut app = nsh_testing::Headless::start(cfg).unwrap();
+        app.wait_for("text:ok").unwrap();
+    }
 }
