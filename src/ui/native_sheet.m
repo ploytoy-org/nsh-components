@@ -74,6 +74,7 @@ static BOOL enabledThumb(UIView *view) {
 
 // 标记由 NativeSheet 自动注入的默认关闭按钮，避免覆盖业务页面自行配置的右上角导航项。
 @interface NSHCSheetCloseItem : UIBarButtonItem
+@property(nonatomic, strong) UIButton *closeButton;
 @end
 @implementation NSHCSheetCloseItem
 @end
@@ -148,8 +149,9 @@ static void *NSHCSheetCloseKVO = &NSHCSheetCloseKVO;
 }
 
 - (UIImage *)closeSymbolImage {
+    BOOL isPad = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad;
     UIImageSymbolConfiguration *symCfg =
-        [UIImageSymbolConfiguration configurationWithPointSize:17.0
+        [UIImageSymbolConfiguration configurationWithPointSize:isPad ? 15.5 : 17.0
                                                         weight:UIImageSymbolWeightMedium
                                                          scale:UIImageSymbolScaleMedium];
     UIImage *base = [UIImage systemImageNamed:@"xmark" withConfiguration:symCfg];
@@ -164,16 +166,19 @@ static void *NSHCSheetCloseKVO = &NSHCSheetCloseKVO;
 
 - (void)applyCloseButtonAppearance:(UIButton *)button {
     if (@available(iOS 26.0, *)) {
+        BOOL isPad = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad;
         UIButtonConfiguration *cfg = [UIButtonConfiguration glassButtonConfiguration];
         cfg.image = [self closeSymbolImage];
         cfg.baseForegroundColor = self.closeTint;
         cfg.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-        // 显式提供四边内边距，让 UIButton 的 intrinsicContentSize 与系统 44x44 圆形液态玻璃按钮一致。
-        cfg.contentInsets = NSDirectionalEdgeInsetsMake(11.0, 11.0, 11.0, 11.0);
+        // iPadOS Sheet 顶栏更紧凑，采用 36x36 圆形按钮；iPhone 采用 44x44。
+        CGFloat inset = isPad ? 8.0 : 11.0;
+        CGFloat minSide = isPad ? 36.0 : 44.0;
+        cfg.contentInsets = NSDirectionalEdgeInsetsMake(inset, inset, inset, inset);
         button.configuration = cfg;
         button.tintColor = self.closeTint;
         [button sizeToFit];
-        CGFloat side = MAX(44.0, MAX(button.bounds.size.width, button.bounds.size.height));
+        CGFloat side = MAX(minSide, MAX(button.bounds.size.width, button.bounds.size.height));
         button.bounds = CGRectMake(0, 0, side, side);
     }
 }
@@ -192,7 +197,20 @@ static void *NSHCSheetCloseKVO = &NSHCSheetCloseKVO;
          forControlEvents:UIControlEventPrimaryActionTriggered];
         button.accessibilityLabel = label;
         button.accessibilityIdentifier = @"nsh.sheet.close";
-        item = [[NSHCSheetCloseItem alloc] initWithCustomView:button];
+        UIView *customView = button;
+        if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad) {
+            // iPadOS 26+ Sheet 导航栏右侧与顶部外边距较窄，通过容器预留右上留白，避免按钮贴紧弹窗圆角。
+            CGFloat side = CGRectGetWidth(button.bounds);
+            CGFloat rightPad = 6.0;
+            CGFloat topPad = 4.0;
+            UIView *wrap = [[UIView alloc] initWithFrame:CGRectMake(0, 0, side + rightPad, side + topPad)];
+            wrap.backgroundColor = UIColor.clearColor;
+            button.frame = CGRectMake(0, topPad, side, side);
+            [wrap addSubview:button];
+            customView = wrap;
+        }
+        item = [[NSHCSheetCloseItem alloc] initWithCustomView:customView];
+        item.closeButton = button;
         item.hidesSharedBackground = YES;
         item.accessibilityLabel = label;
     } else {
@@ -234,7 +252,7 @@ static void *NSHCSheetCloseKVO = &NSHCSheetCloseKVO;
         if (@available(iOS 26.0, *)) {
             if (![existing.accessibilityLabel isEqualToString:label]) {
                 existing.accessibilityLabel = label;
-                existing.customView.accessibilityLabel = label;
+                (existing.closeButton ?: existing.customView).accessibilityLabel = label;
             }
         } else {
             if (![existing.title isEqualToString:label]) {
@@ -245,8 +263,9 @@ static void *NSHCSheetCloseKVO = &NSHCSheetCloseKVO;
         if (self.closeTint && ![existing.tintColor isEqual:self.closeTint]) {
             existing.tintColor = self.closeTint;
             if (@available(iOS 26.0, *)) {
-                if ([existing.customView isKindOfClass:UIButton.class]) {
-                    [self applyCloseButtonAppearance:(UIButton *)existing.customView];
+                UIButton *btn = existing.closeButton ?: ([existing.customView isKindOfClass:UIButton.class] ? (UIButton *)existing.customView : nil);
+                if (btn) {
+                    [self applyCloseButtonAppearance:btn];
                 } else {
                     existing.image = [self closeSymbolImage];
                 }

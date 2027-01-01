@@ -573,6 +573,15 @@ fn context_menu(
     }
 }
 
+fn resolve_list_color(color: ListColor, default: impl FnOnce() -> AdaptiveColor) -> AdaptiveColor {
+    match color {
+        ListColor::Default => default(),
+        ListColor::Primary => theme().primary,
+        ListColor::Muted => theme().muted_foreground,
+        ListColor::Rgb(hex) => AdaptiveColor::from(rgb(hex & 0xffffff)),
+    }
+}
+
 #[derive(Clone, Copy)]
 struct RowRenderFlags {
     native_switch: bool,
@@ -601,9 +610,19 @@ fn row(
     let alignment = r
         .button_alignment
         .filter(|_| !m.editing && r.kind == ListKind::Action);
+    let title_color = r.title_color;
+    let subtitle_color = r.subtitle_color;
+    let value_color = r.value_color;
+    let chevron_color = r.chevron_color;
     let mut label = ui::item_content().gap(px(3.)).child(
         text(r.title.clone())
-            .when(alignment.is_some(), |v| v.text_color(|| theme().primary))
+            .text_color(move || {
+                if alignment.is_some() {
+                    theme().primary
+                } else {
+                    resolve_list_color(title_color, || theme().card_foreground)
+                }
+            })
             .when(alignment == Some(ListButtonAlignment::Center), |v| {
                 v.text_center()
             })
@@ -613,7 +632,7 @@ fn row(
     if !r.subtitle.is_empty() {
         label = label.child(
             text(r.subtitle.clone())
-                .text_color(|| theme().muted_foreground)
+                .text_color(move || resolve_list_color(subtitle_color, || theme().muted_foreground))
                 .text_size(px(13.))
                 .line_height(px(17.)),
         );
@@ -712,6 +731,11 @@ fn row(
         match &r.kind {
             ListKind::Input(multi) => {
                 let key = id.clone();
+                let align = if r.search {
+                    ListInputAlign::Leading
+                } else {
+                    r.input_align
+                };
                 row = row.child(
                     nsh_core::element::input()
                         .w(relative(0.54))
@@ -722,6 +746,9 @@ fn row(
                         .when(*multi, |v| {
                             v.submit_behavior(nsh_core::SubmitBehavior::Newline)
                         })
+                        .when(align == ListInputAlign::Leading, |v| v.text_left())
+                        .when(align == ListInputAlign::Center, |v| v.text_center())
+                        .when(align == ListInputAlign::Trailing, |v| v.text_right())
                         .text_size(px(17.))
                         .text_color(|| theme().card_foreground)
                         .label(r.title.clone())
@@ -786,7 +813,9 @@ fn row(
                         .child(
                             text(move || format!("#{:06x}", color::hex(model, &key_text)))
                                 .text_size(px(14.))
-                                .text_color(|| theme().muted_foreground),
+                                .text_color(move || {
+                                    resolve_list_color(value_color, || theme().primary)
+                                }),
                         ),
                 );
                 if disabled {
@@ -860,7 +889,9 @@ fn row(
                     })
                     .max_w(relative(0.5))
                     .text_size(px(16.))
-                    .text_color(|| theme().muted_foreground)
+                    .text_color(move || {
+                        resolve_list_color(value_color, || theme().muted_foreground)
+                    })
                 }));
                 if r.kind == ListKind::Action {
                     row = row.child(when(
@@ -870,11 +901,13 @@ fn row(
                 } else if r.checked {
                     row = row.child(checkmark());
                 } else if r.kind == ListKind::Navigation {
-                    row = row.child(
-                        ui::icon()
-                            .name(ui::IconName::ChevronRight)
-                            .text_color(|| theme().muted_foreground.opacity(0.6)),
-                    );
+                    row = row.child(ui::icon().name(ui::IconName::ChevronRight).text_color(
+                        move || {
+                            resolve_list_color(chevron_color, || {
+                                theme().muted_foreground.opacity(0.6)
+                            })
+                        },
+                    ));
                 }
             }
         }
@@ -990,7 +1023,7 @@ fn row(
         let icon = view().size(px(44.)).justify_center().items_center().child(
             text(glyph.clone())
                 .text_size(px(22.))
-                .text_color(|| theme().muted_foreground),
+                .text_color(|| theme().primary),
         );
         let key = r.id.clone();
         let accessory = if disabled || items.is_empty() {
@@ -1174,12 +1207,15 @@ fn card_item(
         computed(move || model.with(|m| m.selected.contains(&key)))
     });
 
+    let title_color = r.title_color;
+    let subtitle_color = r.subtitle_color;
+    let chevron_color = r.chevron_color;
     let mut label = view().flex_1().min_w_0().gap(px(3.)).child(
         text(r.title.clone())
             .text_size(px(16.))
             .line_height(px(21.))
             .font_weight(FontWeight::SEMIBOLD)
-            .text_color(|| theme().card_foreground)
+            .text_color(move || resolve_list_color(title_color, || theme().card_foreground))
             .number_of_lines(2u32),
     );
     if !r.subtitle.is_empty() {
@@ -1187,7 +1223,7 @@ fn card_item(
             text(r.subtitle.clone())
                 .text_size(px(12.))
                 .line_height(px(16.))
-                .text_color(|| theme().muted_foreground)
+                .text_color(move || resolve_list_color(subtitle_color, || theme().muted_foreground))
                 .number_of_lines(2u32),
         );
     }
@@ -1261,7 +1297,9 @@ fn card_item(
         inner = inner.child(
             ui::icon()
                 .name(ui::IconName::ChevronRight)
-                .text_color(|| theme().muted_foreground.opacity(0.6)),
+                .text_color(move || {
+                    resolve_list_color(chevron_color, || theme().muted_foreground.opacity(0.6))
+                }),
         );
     }
 

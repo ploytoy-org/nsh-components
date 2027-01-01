@@ -155,6 +155,17 @@ pub(super) fn table(
                             ListKind::Color(hex) => Some(hex & 0xffffff),
                             _ => None,
                         };
+                        let encode_color = |c: ListColor| match c {
+                            ListColor::Default => JsonValue::Null,
+                            ListColor::Primary => JsonValue::from("primary"),
+                            ListColor::Muted => JsonValue::from("muted"),
+                            ListColor::Rgb(hex) => JsonValue::from(hex & 0xffffff),
+                        };
+                        let input_align = match r.input_align {
+                            ListInputAlign::Leading => "leading",
+                            ListInputAlign::Center => "center",
+                            ListInputAlign::Trailing => "trailing",
+                        };
                         json!({
                             "id": r.id,
                             "title": r.title,
@@ -162,6 +173,11 @@ pub(super) fn table(
                             "button": r.button_alignment.filter(|_| !m.editing && r.kind == ListKind::Action).map(|a| a == ListButtonAlignment::Center),
                             "subtitle": r.subtitle,
                             "value": r.value,
+                            "titleColor": encode_color(r.title_color),
+                            "subtitleColor": encode_color(r.subtitle_color),
+                            "valueColor": encode_color(r.value_color),
+                            "chevronColor": encode_color(r.chevron_color),
+                            "inputAlign": input_align,
                             "symbol": r.symbol,
                             "glyph": r.glyph,
                             "trailing": r.trailing_menu,

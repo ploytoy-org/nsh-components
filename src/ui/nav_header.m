@@ -12,6 +12,8 @@
 @interface NSHNavGlassBarItem : UIBarButtonItem
 @property(nonatomic, strong) UIBarButtonItem *sourceItem;
 @property(nonatomic, strong) UIButton *glassButton;
+@property(nonatomic, assign) BOOL padSheet;
+@property(nonatomic, assign) BOOL trailing;
 @property(nonatomic, strong) UIColor *appliedColor;
 @property(nonatomic, copy) NSString *appliedTitle;
 @property(nonatomic, strong) UIImage *appliedImage;
@@ -27,11 +29,23 @@
     }
 }
 
-+ (instancetype)itemWrapping:(UIBarButtonItem *)source color:(UIColor *)color {
++ (instancetype)itemWrapping:(UIBarButtonItem *)source
+                       color:(UIColor *)color
+                    padSheet:(BOOL)padSheet
+                    trailing:(BOOL)trailing {
     UIButton *btn = [UIButton buttonWithType:UIButtonTypeCustom];
-    NSHNavGlassBarItem *wrapped = [[NSHNavGlassBarItem alloc] initWithCustomView:btn];
+    UIView *customView = btn;
+    if (padSheet) {
+        UIView *wrap = [[UIView alloc] initWithFrame:CGRectZero];
+        wrap.backgroundColor = UIColor.clearColor;
+        [wrap addSubview:btn];
+        customView = wrap;
+    }
+    NSHNavGlassBarItem *wrapped = [[NSHNavGlassBarItem alloc] initWithCustomView:customView];
     wrapped.sourceItem = source;
     wrapped.glassButton = btn;
+    wrapped.padSheet = padSheet;
+    wrapped.trailing = trailing;
     if (@available(iOS 26.0, *)) {
         wrapped.hidesSharedBackground = YES;
     }
@@ -83,13 +97,16 @@
         if (title.length > 0) {
             NSDictionary *attrs = @{
                 NSForegroundColorAttributeName: fg,
-                NSFontAttributeName: [UIFont systemFontOfSize:17.0 weight:UIFontWeightMedium],
+                NSFontAttributeName: [UIFont systemFontOfSize:self.padSheet ? 16.0 : 17.0 weight:UIFontWeightMedium],
             };
             cfg.attributedTitle = [[NSAttributedString alloc] initWithString:title attributes:attrs];
-            // 保持与系统原生 44pt 液态玻璃胶囊一致的上下与左右内边距。
-            cfg.contentInsets = NSDirectionalEdgeInsetsMake(10.0, 16.0, 10.0, 16.0);
+            // iPadOS Sheet 顶栏更紧凑，保持 36pt 高度；iPhone 保持系统原生 44pt 液态玻璃胶囊。
+            cfg.contentInsets = self.padSheet
+                ? NSDirectionalEdgeInsetsMake(7.0, 14.0, 7.0, 14.0)
+                : NSDirectionalEdgeInsetsMake(10.0, 16.0, 10.0, 16.0);
         } else {
-            cfg.contentInsets = NSDirectionalEdgeInsetsMake(11.0, 11.0, 11.0, 11.0);
+            CGFloat inset = self.padSheet ? 8.0 : 11.0;
+            cfg.contentInsets = NSDirectionalEdgeInsetsMake(inset, inset, inset, inset);
         }
         if (image && title.length > 0) {
             cfg.imagePadding = 5.0;
@@ -98,12 +115,21 @@
         btn.tintColor = fg;
         [btn sizeToFit];
         CGRect b = btn.bounds;
+        CGFloat minH = self.padSheet ? 36.0 : 44.0;
         if (title.length == 0) {
-            b.size = CGSizeMake(44.0, 44.0);
-        } else if (b.size.height < 44.0) {
-            b.size.height = 44.0;
+            CGFloat side = MAX(minH, MAX(b.size.width, b.size.height));
+            b.size = CGSizeMake(side, side);
+        } else if (b.size.height < minH) {
+            b.size.height = minH;
         }
-        btn.bounds = b;
+        if (self.padSheet && self.customView && self.customView != btn) {
+            CGFloat topPad = 4.0;
+            CGFloat sidePad = 6.0;
+            self.customView.bounds = CGRectMake(0, 0, b.size.width + sidePad, b.size.height + topPad);
+            btn.frame = CGRectMake(self.trailing ? 0.0 : sidePad, topPad, b.size.width, b.size.height);
+        } else {
+            btn.bounds = b;
+        }
     }
     self.tintColor = fg;
     self.appliedColor = fg;
@@ -121,8 +147,17 @@ static BOOL NSHIsStandardBarItemEligibleForGlassWrap(UIBarButtonItem *button) {
     return button.title.length > 0 || button.image != nil;
 }
 
+static BOOL NSHIsPadSheetPage(UIViewController *page) {
+    if (UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPad) return NO;
+    UIViewController *root = page;
+    while (root.parentViewController) root = root.parentViewController;
+    return root.presentingViewController != nil && root.sheetPresentationController != nil;
+}
+
 static NSArray<UIBarButtonItem *> *NSHSyncBarItemArray(NSArray<UIBarButtonItem *> *items,
                                                        UIColor *color,
+                                                       BOOL padSheet,
+                                                       BOOL trailing,
                                                        BOOL *changedOut) {
     if (!items.count) return items;
     NSMutableArray<UIBarButtonItem *> *next = [NSMutableArray arrayWithCapacity:items.count];
@@ -134,7 +169,7 @@ static NSArray<UIBarButtonItem *> *NSHSyncBarItemArray(NSArray<UIBarButtonItem *
             continue;
         }
         if (NSHIsStandardBarItemEligibleForGlassWrap(button)) {
-            [next addObject:[NSHNavGlassBarItem itemWrapping:button color:color]];
+            [next addObject:[NSHNavGlassBarItem itemWrapping:button color:color padSheet:padSheet trailing:trailing]];
             changed = YES;
             continue;
         }
@@ -184,13 +219,14 @@ void NSHSyncNavigationHeaderTint(UIViewController *page, UIColor *color, BOOL ti
             next.tintColor = color;
             target.backBarButtonItem = next;
         }
+        BOOL padSheet = NSHIsPadSheetPage(page);
         BOOL leftChanged = NO;
-        NSArray<UIBarButtonItem *> *leftNext = NSHSyncBarItemArray(item.leftBarButtonItems, color, &leftChanged);
+        NSArray<UIBarButtonItem *> *leftNext = NSHSyncBarItemArray(item.leftBarButtonItems, color, padSheet, NO, &leftChanged);
         if (leftChanged) {
             item.leftBarButtonItems = leftNext;
         }
         BOOL rightChanged = NO;
-        NSArray<UIBarButtonItem *> *rightNext = NSHSyncBarItemArray(item.rightBarButtonItems, color, &rightChanged);
+        NSArray<UIBarButtonItem *> *rightNext = NSHSyncBarItemArray(item.rightBarButtonItems, color, padSheet, YES, &rightChanged);
         if (rightChanged) {
             item.rightBarButtonItems = rightNext;
         }

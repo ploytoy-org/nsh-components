@@ -69,6 +69,39 @@ static BOOL NSHListCanHighlight(NSDictionary *row) {
 }
 @end
 
+static UIColor *NSHResolveListColor(id raw, UIColor *tint, UIColor *fallback) {
+    if ([raw isKindOfClass:NSString.class]) {
+        if ([raw isEqualToString:@"primary"]) return tint ?: UIColor.systemBlueColor;
+        if ([raw isEqualToString:@"muted"]) return UIColor.secondaryLabelColor;
+    } else if ([raw isKindOfClass:NSNumber.class]) {
+        uint32_t rgb = [raw unsignedIntValue] & 0xffffff;
+        return [UIColor colorWithRed:((rgb >> 16) & 255) / 255.0
+                               green:((rgb >> 8) & 255) / 255.0
+                                blue:(rgb & 255) / 255.0
+                               alpha:1.0];
+    }
+    return fallback;
+}
+
+static BOOL NSHRowUsesPrimaryTint(NSDictionary *r) {
+    if (!r) return NO;
+    if ([r[@"button"] isKindOfClass:NSNumber.class]) return YES;
+    if ([r[@"kind"] isEqual:@"color"]) return YES;
+    if ([r[@"trailing"] isKindOfClass:NSArray.class]) return YES;
+    for (NSString *k in @[@"titleColor", @"subtitleColor", @"valueColor", @"chevronColor"]) {
+        if ([r[k] isKindOfClass:NSString.class] && [r[k] isEqualToString:@"primary"]) return YES;
+    }
+    return NO;
+}
+
+static NSTextAlignment NSHResolveInputAlignment(id raw) {
+    if ([raw isKindOfClass:NSString.class]) {
+        if ([raw isEqualToString:@"leading"]) return NSTextAlignmentNatural;
+        if ([raw isEqualToString:@"center"]) return NSTextAlignmentCenter;
+    }
+    return NSTextAlignmentRight;
+}
+
 // 取色时只更新配件，保留原行位置和浮窗锚点。
 @interface NSHListColorAccessory : UIView
 @property(nonatomic,strong) UILabel *label;
@@ -82,16 +115,19 @@ static BOOL NSHListCanHighlight(NSDictionary *row) {
     _dot.layer.cornerRadius = 11;
     _dot.layer.borderWidth = 1;
     _label = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 74, 32)];
-    _label.textColor = UIColor.secondaryLabelColor;
+    _label.textColor = UIColor.systemBlueColor;
     _label.textAlignment = NSTextAlignmentRight;
     _label.font = [UIFont monospacedSystemFontOfSize:13 weight:UIFontWeightRegular];
     [self addSubview:_label];
     [self addSubview:_dot];
     return self;
 }
-- (void)update:(NSDictionary *)row {
+- (void)update:(NSDictionary *)row tint:(UIColor *)tint {
     unsigned hex = [row[@"swatch"] unsignedIntValue];
     self.label.text = row[@"value"];
+    BOOL disabled = [row[@"disabled"] boolValue];
+    UIColor *accent = tint ?: UIColor.systemBlueColor;
+    self.label.textColor = disabled ? UIColor.tertiaryLabelColor : NSHResolveListColor(row[@"valueColor"], accent, accent);
     self.dot.layer.borderColor = UIColor.separatorColor.CGColor;
     self.dot.backgroundColor = [UIColor colorWithRed:((hex>>16)&255)/255. green:((hex>>8)&255)/255. blue:(hex&255)/255. alpha:1.];
 }
@@ -335,7 +371,8 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     content.secondaryText = r[@"subtitle"];
     content.textProperties.numberOfLines = 0;
     content.secondaryTextProperties.numberOfLines = 0;
-    content.secondaryTextProperties.color = UIColor.secondaryLabelColor;
+    content.textProperties.color = NSHResolveListColor(r[@"titleColor"], self.collectionView.tintColor, UIColor.labelColor);
+    content.secondaryTextProperties.color = NSHResolveListColor(r[@"subtitleColor"], self.collectionView.tintColor, UIColor.secondaryLabelColor);
     content.secondaryTextProperties.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
     content.textToSecondaryTextVerticalPadding = 3.0;
     if (self.itemPadding.count == 4) {
@@ -373,7 +410,11 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     } else if ([r[@"symbol"] length]) content.image = [UIImage systemImageNamed:r[@"symbol"]];
     __weak typeof(self) weak = self;
     if ([kind isEqual:@"open"]) {
-        [accessories addObject:[UICellAccessoryDisclosureIndicator new]];
+        UICellAccessoryDisclosureIndicator *disclosure = [UICellAccessoryDisclosureIndicator new];
+        UIColor *chevronColor = disabled ? UIColor.tertiaryLabelColor
+            : NSHResolveListColor(r[@"chevronColor"], self.collectionView.tintColor, nil);
+        if (chevronColor) disclosure.tintColor = chevronColor;
+        [accessories addObject:disclosure];
     } else if ([kind isEqual:@"select"] && !disabled && [r[@"selectable"] boolValue]) {
         [accessories addObject:[UICellAccessoryMultiselect new]];
     } else if ([kind isEqual:@"switch"]) {
@@ -425,7 +466,7 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
         cell.accessoryView = button;
     } else if ([kind isEqual:@"color"]) {
         NSHListColorAccessory *color = [NSHListColorAccessory new];
-        [color update:r];
+        [color update:r tint:self.collectionView.tintColor];
         cell.accessoryView = color;
     } else if ([kind isEqual:@"input"] || [kind isEqual:@"area"]) {
         CGFloat listWidth = self.collectionView.bounds.size.width > 0 ? self.collectionView.bounds.size.width : 360.0;
@@ -442,8 +483,10 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
                 field.placeholder = r[@"title"];
                 field.autocapitalizationType = UITextAutocapitalizationTypeNone;
                 field.autocorrectionType = UITextAutocorrectionTypeNo;
+                field.textAlignment = NSTextAlignmentNatural;
             } else {
                 field = [[UITextField alloc] initWithFrame:frame];
+                field.textAlignment = NSHResolveInputAlignment(r[@"inputAlign"]);
             }
             field.delegate = self;
             field.accessibilityIdentifier = key;
@@ -462,6 +505,7 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
             area.backgroundColor = UIColor.clearColor;
             area.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
             area.adjustsFontForContentSizeCategory = YES;
+            area.textAlignment = NSHResolveInputAlignment(r[@"inputAlign"]);
             area.accessibilityIdentifier = key;
             area.accessibilityLabel = r[@"title"];
             area.text = r[@"value"];
@@ -474,7 +518,7 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
         more.onOpen = ^{ [weak send:key kind:@"activate" value:@YES]; };
         [more setTitle:trailing[0] forState:UIControlStateNormal];
         more.titleLabel.font = [UIFont systemFontOfSize:22];
-        more.tintColor = UIColor.secondaryLabelColor;
+        more.tintColor = self.collectionView.tintColor;
         more.accessibilityLabel = @"更多操作";
         more.bounds = CGRectMake(0,0,44,44);
         more.enabled = !disabled && [trailing[1] count] > 0;
@@ -488,7 +532,8 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     if ([r[@"value"] length] && !cell.accessoryView) {
         UILabel *label = [UILabel new];
         label.text = r[@"value"];
-        label.textColor = UIColor.secondaryLabelColor;
+        label.textColor = disabled ? UIColor.tertiaryLabelColor
+            : NSHResolveListColor(r[@"valueColor"], self.collectionView.tintColor, UIColor.secondaryLabelColor);
         [label sizeToFit];
         cell.accessoryView = label;
     }
@@ -562,7 +607,11 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     }
     NSMutableArray *accessories = [NSMutableArray array];
     if ([kind isEqual:@"open"]) {
-        [accessories addObject:[UICellAccessoryDisclosureIndicator new]];
+        UICellAccessoryDisclosureIndicator *disclosure = [UICellAccessoryDisclosureIndicator new];
+        UIColor *chevronColor = disabled ? UIColor.tertiaryLabelColor
+            : NSHResolveListColor(r[@"chevronColor"], self.collectionView.tintColor, nil);
+        if (chevronColor) disclosure.tintColor = chevronColor;
+        [accessories addObject:disclosure];
     } else if ([kind isEqual:@"select"] && !disabled && [r[@"selectable"] boolValue]) {
         [accessories addObject:[UICellAccessoryMultiselect new]];
     } else if (checked && [kind isEqual:@"press"]) {
@@ -1159,7 +1208,7 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
             NSIndexPath *path = [self.source indexPathForItemIdentifier:key];
             if (!path || refreshHeader) continue;
             if (cardsChanged || paddingChanged ||
-                (tintChanged && ([r[@"button"] isKindOfClass:NSNumber.class] || (self.cards && [r[@"checked"] boolValue])))) {
+                (tintChanged && (NSHRowUsesPrimaryTint(r) || (self.cards && [r[@"checked"] boolValue])))) {
                 [reload addObject:key];
                 continue;
             }
@@ -1183,7 +1232,7 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
                     continue;
                 }
                 if (choice && control) [choices addObject:key];
-                if (colorRow) [(NSHListColorAccessory *)control update:r];
+                if (colorRow) [(NSHListColorAccessory *)control update:r tint:tint];
                 if ([r[@"kind"] isEqual:@"press"] && !control) {
                     if ([old[@"checked"] boolValue] != checked) checkedChanged = YES;
                     cell.accessories = checked ? @[[UICellAccessoryCheckmark new]] : @[];

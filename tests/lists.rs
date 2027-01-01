@@ -796,10 +796,10 @@ mod gallery_test {
         assert_eq!(background(&app, nav), selected);
         assert_eq!(background(&app, member), selected);
         app.press("text:全选").unwrap();
-        app.wait_for("text:已选 15 项").unwrap();
+        app.wait_for("text:已选 16 项").unwrap();
         assert_eq!(background(&app, "label:详情"), selected);
         app.press("text:导航").unwrap();
-        app.wait_for("text:已选 14 项").unwrap();
+        app.wait_for("text:已选 15 项").unwrap();
         assert!(!app.screen().selected(nav).unwrap());
         assert_eq!(background(&app, nav), normal);
         assert_eq!(background(&app, member), selected);
@@ -1625,5 +1625,31 @@ fn search_row_is_a_controlled_input() {
     assert!(m.accepts("q", &ListAction::Input("笔".into())));
     assert_eq!(m.sections[0].rows[0].value, "笔记");
     assert!(m.sections[0].rows[0].search);
+    assert_eq!(m.sections[0].rows[0].input_align, ListInputAlign::Leading);
     assert_eq!(m.press("q"), None);
+}
+
+#[test]
+fn row_colors_and_input_alignment_builders_preserve_defaults_and_overrides() {
+    let default_input = ListRow::new("name", "名称").input("abc", false);
+    assert_eq!(default_input.input_align, ListInputAlign::Trailing);
+    assert_eq!(default_input.title_color, ListColor::Default);
+    assert_eq!(default_input.subtitle_color, ListColor::Default);
+    assert_eq!(default_input.value_color, ListColor::Default);
+    assert_eq!(default_input.chevron_color, ListColor::Default);
+
+    let custom = ListRow::new("item", "标题")
+        .navigation()
+        .subtitle("副标题")
+        .value("值")
+        .title_color(ListColor::Primary)
+        .subtitle_color(ListColor::Rgb(0xd97706))
+        .value_color(ListColor::Muted)
+        .chevron_color(ListColor::Primary)
+        .input_align(ListInputAlign::Center);
+    assert_eq!(custom.title_color, ListColor::Primary);
+    assert_eq!(custom.subtitle_color, ListColor::Rgb(0xd97706));
+    assert_eq!(custom.value_color, ListColor::Muted);
+    assert_eq!(custom.chevron_color, ListColor::Primary);
+    assert_eq!(custom.input_align, ListInputAlign::Center);
 }

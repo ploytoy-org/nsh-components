@@ -380,7 +380,7 @@ void nsh_select_update(NSHCSelect *button, NSString *json) {
             button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentTrailing;
         }
         if (![state[@"arrow"] boolValue] && [state[@"actionsOnly"] boolValue]) {
-            config.baseForegroundColor = UIColor.secondaryLabelColor;
+            config.baseForegroundColor = button.tintColor;
             config.attributedTitle = [[NSAttributedString alloc] initWithString:state[@"title"] attributes:@{
                 NSFontAttributeName: [UIFont systemFontOfSize:22]
             }];

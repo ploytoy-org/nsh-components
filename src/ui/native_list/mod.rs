@@ -57,6 +57,30 @@ pub enum ListButtonAlignment {
     Leading,
 }
 
+/// 列表行内文本或附件的着色策略（同时作用于 iOS 原生与 Basic 列表）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ListColor {
+    /// 使用该位置的默认语义色（`Color` 行色值默认主色；其余行标题默认前景色、副标题/值/箭头默认次要色）。
+    #[default]
+    Default,
+    /// 跟随当前主题主色（`theme().primary`）。
+    Primary,
+    /// 使用次要文本色（`theme().muted_foreground` / iOS `secondaryLabelColor`）。
+    Muted,
+    /// 自定义 24 位 RGB 色值（`0xRRGGBB`）。
+    Rgb(u32),
+}
+
+/// 输入行的文本对齐方向（同时作用于 iOS 原生与 Basic 列表）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ListInputAlign {
+    Leading,
+    Center,
+    /// 默认右对齐，贴合列表右侧表单输入区域的对齐习惯。
+    #[default]
+    Trailing,
+}
+
 /// 单行模型。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ListRow {
@@ -72,6 +96,11 @@ pub struct ListRow {
     pub kind: ListKind,
     pub search: bool,
     pub button_alignment: Option<ListButtonAlignment>,
+    pub input_align: ListInputAlign,
+    pub title_color: ListColor,
+    pub subtitle_color: ListColor,
+    pub value_color: ListColor,
+    pub chevron_color: ListColor,
     pub disabled: bool,
     pub selectable: bool,
     pub checked: bool,
@@ -96,6 +125,11 @@ impl Default for ListRow {
             kind: ListKind::default(),
             search: false,
             button_alignment: None,
+            input_align: ListInputAlign::default(),
+            title_color: ListColor::Default,
+            subtitle_color: ListColor::Default,
+            value_color: ListColor::Default,
+            chevron_color: ListColor::Default,
             disabled: false,
             selectable: false,
             checked: false,
@@ -195,6 +229,7 @@ impl ListRow {
     pub fn search(mut self, value: &str) -> Self {
         self = self.input(value, false);
         self.search = true;
+        self.input_align = ListInputAlign::Leading;
         self
     }
 
@@ -203,6 +238,12 @@ impl ListRow {
         self.kind = ListKind::Input(multiline);
         self.value = v.into();
         self.selectable = false;
+        self
+    }
+
+    /// 调整输入行的文本对齐方向（默认 [`ListInputAlign::Trailing`] 右对齐）。
+    pub fn input_align(mut self, align: ListInputAlign) -> Self {
+        self.input_align = align;
         self
     }
 
@@ -255,6 +296,30 @@ impl ListRow {
 
     pub fn subtitle(mut self, s: &str) -> Self {
         self.subtitle = s.into();
+        self
+    }
+
+    /// 覆盖标题文字颜色（默认使用前景色；禁用态与按钮行优先遵循自身语义色）。
+    pub fn title_color(mut self, color: ListColor) -> Self {
+        self.title_color = color;
+        self
+    }
+
+    /// 覆盖副标题文字颜色（默认使用次要文本色）。
+    pub fn subtitle_color(mut self, color: ListColor) -> Self {
+        self.subtitle_color = color;
+        self
+    }
+
+    /// 覆盖右侧值文字颜色（包括 `Color` 行的色值文本；普通行默认次要文本色，`Color` 行默认主题主色）。
+    pub fn value_color(mut self, color: ListColor) -> Self {
+        self.value_color = color;
+        self
+    }
+
+    /// 覆盖导航行右侧指示箭头（chevron）颜色（默认使用系统/次要色）。
+    pub fn chevron_color(mut self, color: ListColor) -> Self {
+        self.chevron_color = color;
         self
     }
 

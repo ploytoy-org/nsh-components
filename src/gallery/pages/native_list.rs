@@ -82,6 +82,23 @@ fn initial_list_model() -> ListModel {
                         .symbol("person.2"),
                 )
                 .row(
+                    Row::new("accent-nav", "主色值与箭头")
+                        .navigation()
+                        .subtitle("自定义右侧值与箭头为主题主色")
+                        .value("3 项更新")
+                        .value_color(ui::ListColor::Primary)
+                        .chevron_color(ui::ListColor::Primary)
+                        .symbol("slider.horizontal.3"),
+                )
+                .row(
+                    Row::info("custom-colors", "自定义配色行", "高优先")
+                        .subtitle("支持单独覆盖标题、副标题与值颜色")
+                        .title_color(ui::ListColor::Primary)
+                        .subtitle_color(ui::ListColor::Rgb(0xd97706))
+                        .value_color(ui::ListColor::Rgb(0xe11d48))
+                        .symbol("info.circle"),
+                )
+                .row(
                     Row::new("skip", "编辑时不可选择")
                         .selectable(false)
                         .subtitle("编辑模式下不显示选择标记，也不会加入已选项"),
@@ -131,8 +148,12 @@ fn initial_list_model() -> ListModel {
                 ),
         )
         .section(
-            Section::new("note", "备注")
-                .row(Row::new("note", "工作区备注").input("", true).menu(actions)),
+            Section::new("note", "备注").row(
+                Row::new("note", "工作区备注")
+                    .input("", true)
+                    .input_align(ui::ListInputAlign::Leading)
+                    .menu(actions),
+            ),
         )
         .section(backup)
         .section(
