@@ -1,4 +1,4 @@
-use crate::gallery::{desktop_nav_header, page_bg};
+use crate::gallery::{desktop_nav_header, page_bg, safe_horizontal};
 use crate::theme::theme;
 use crate::ui::{self, ListAction, ListModel, ListRow as Row, ListSection as Section};
 use nsh_core::{
@@ -409,129 +409,137 @@ pub(in crate::gallery) fn screens(root: nsh_core::element::NavPage) -> Vec<AnyEl
         )
     });
 
-    let controls = view()
-        .flex_row()
-        .items_center()
-        .gap_2()
-        .px_4()
-        .py_2()
-        .bg(|| theme().background)
-        .child(dynamic(move || {
-            if editing.get() {
-                let (all, disabled) = model.with(|m| {
-                    let mut rows = selectable_rows(m).peekable();
-                    let empty = rows.peek().is_none();
-                    (
-                        !empty && rows.all(|r| m.selected.contains(&r.id)),
-                        m.disabled || empty,
-                    )
-                });
-                return ui::system_controls::list_button(
-                    if all { "取消全选" } else { "全选" },
-                    ui::SystemButtonStyle::Standard,
-                    disabled,
-                    (100., 36.),
-                    move || {
-                        model.update(|m| {
-                            if !m.editing || m.disabled {
-                                return;
-                            }
-                            if all {
-                                m.selected.clear();
-                            } else {
-                                m.selected = selectable_rows(m).map(|r| r.id.clone()).collect();
-                            }
-                            last.set(if all { "已取消全选" } else { "已全选" }.into());
-                        })
-                    },
-                )
-                .into_element();
-            }
+    let controls = view().bg(|| theme().background).child(
+        safe_horizontal().padding(px(16.)).child(
             view()
-                .when(cfg!(target_os = "ios"), |v| {
-                    v.child(
-                        ui::tabs()
-                            .value(move || Some(if basic.get() { "basic" } else { "ios" }.into()))
-                            .on_change(move |mode: &SharedString| {
-                                basic.set(mode.as_str() == "basic")
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .py_2()
+                .child(dynamic(move || {
+                    if editing.get() {
+                        let (all, disabled) = model.with(|m| {
+                            let mut rows = selectable_rows(m).peekable();
+                            let empty = rows.peek().is_none();
+                            (
+                                !empty && rows.all(|r| m.selected.contains(&r.id)),
+                                m.disabled || empty,
+                            )
+                        });
+                        return ui::system_controls::list_button(
+                            if all { "取消全选" } else { "全选" },
+                            ui::SystemButtonStyle::Standard,
+                            disabled,
+                            (100., 36.),
+                            move || {
+                                model.update(|m| {
+                                    if !m.editing || m.disabled {
+                                        return;
+                                    }
+                                    if all {
+                                        m.selected.clear();
+                                    } else {
+                                        m.selected =
+                                            selectable_rows(m).map(|r| r.id.clone()).collect();
+                                    }
+                                    last.set(if all { "已取消全选" } else { "已全选" }.into());
+                                })
+                            },
+                        )
+                        .into_element();
+                    }
+                    view()
+                        .when(cfg!(target_os = "ios"), |v| {
+                            v.child(
+                                ui::tabs()
+                                    .value(move || {
+                                        Some(if basic.get() { "basic" } else { "ios" }.into())
+                                    })
+                                    .on_change(move |mode: &SharedString| {
+                                        basic.set(mode.as_str() == "basic")
+                                    })
+                                    .child(
+                                        ui::tabs_list()
+                                            .size(ui::Size::Sm)
+                                            .accessibility_label("列表实现")
+                                            .child(ui::tabs_trigger().value("ios").child("原生"))
+                                            .child(
+                                                ui::tabs_trigger().value("basic").child("Basic"),
+                                            ),
+                                    ),
+                            )
+                        })
+                        .when(!cfg!(target_os = "ios"), |v| {
+                            v.child(crate::gallery::note("Basic 列表"))
+                        })
+                        .into_element()
+                }))
+                .child(view().flex_1())
+                .child(dynamic(move || {
+                    ui::system_controls::list_button(
+                        if editing.get() { "完成" } else { "编辑" },
+                        ui::SystemButtonStyle::Standard,
+                        false,
+                        (64., 36.),
+                        move || {
+                            model.update(|m| {
+                                m.editing = !m.editing;
+                                m.selected.clear();
                             })
-                            .child(
-                                ui::tabs_list()
-                                    .size(ui::Size::Sm)
-                                    .accessibility_label("列表实现")
-                                    .child(ui::tabs_trigger().value("ios").child("原生"))
-                                    .child(ui::tabs_trigger().value("basic").child("Basic")),
-                            ),
+                        },
                     )
-                })
-                .when(!cfg!(target_os = "ios"), |v| {
-                    v.child(crate::gallery::note("Basic 列表"))
-                })
-                .into_element()
-        }))
-        .child(view().flex_1())
-        .child(dynamic(move || {
-            ui::system_controls::list_button(
-                if editing.get() { "完成" } else { "编辑" },
-                ui::SystemButtonStyle::Standard,
-                false,
-                (64., 36.),
-                move || {
-                    model.update(|m| {
-                        m.editing = !m.editing;
-                        m.selected.clear();
-                    })
-                },
-            )
-        }))
-        .child(options);
+                }))
+                .child(options),
+        ),
+    );
 
     let status = view()
-        .flex_row()
-        .items_center()
-        .gap_3()
-        .px_4()
-        .pt_2()
-        .pb_safe_area_plus(px(8.))
         .bg(|| theme().background)
         .border_t_1()
         .border_color(|| theme().border)
         .child(
-            ui::badge()
-                .variant(ui::BadgeVariant::Secondary)
-                .child(text(move || {
-                    model.with(|m| {
-                        if m.disabled {
-                            "已禁用".to_owned()
-                        } else if m.editing {
-                            format!("已选 {} 项", m.selected.len())
-                        } else if reject.get() {
-                            "拒绝导航".to_owned()
-                        } else if m.plain {
-                            "通栏".to_owned()
-                        } else {
-                            "圆角分组".to_owned()
-                        }
-                    })
-                })),
-        )
-        .child(
-            text(move || {
-                last.with(|value| {
-                    if value.is_empty() {
-                        "下拉刷新，长按行打开菜单".to_owned()
-                    } else {
-                        format!("最近动作：{value}")
-                    }
-                })
-            })
-            .flex_1()
-            .min_w(px(0.))
-            .truncate()
-            .text_size(px(12.))
-            .text_color(|| theme().muted_foreground),
-        )
-        .child(modify_last);
+            safe_horizontal().padding(px(16.)).bottom_safe(true).child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_3()
+                    .py_2()
+                    .child(ui::badge().variant(ui::BadgeVariant::Secondary).child(text(
+                        move || {
+                            model.with(|m| {
+                                if m.disabled {
+                                    "已禁用".to_owned()
+                                } else if m.editing {
+                                    format!("已选 {} 项", m.selected.len())
+                                } else if reject.get() {
+                                    "拒绝导航".to_owned()
+                                } else if m.plain {
+                                    "通栏".to_owned()
+                                } else {
+                                    "圆角分组".to_owned()
+                                }
+                            })
+                        },
+                    )))
+                    .child(
+                        text(move || {
+                            last.with(|value| {
+                                if value.is_empty() {
+                                    "下拉刷新，长按行打开菜单".to_owned()
+                                } else {
+                                    format!("最近动作：{value}")
+                                }
+                            })
+                        })
+                        .flex_1()
+                        .min_w(px(0.))
+                        .truncate()
+                        .text_size(px(12.))
+                        .text_color(|| theme().muted_foreground),
+                    )
+                    .child(modify_last),
+            ),
+        );
 
     let close = move || {
         model.update(|m| m.opened = None);
@@ -932,166 +940,192 @@ fn cards_demo_page(
                 ))
                 .child(
                     view()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .px_4()
-                        .pt_2()
-                        .pb_safe_area_plus(px(8.))
                         .bg(|| theme().background)
                         .border_t_1()
                         .border_color(|| theme().border)
-                        .child(ui::badge().variant(ui::BadgeVariant::Secondary).child(text(
-                            move || {
-                                cards_model.with(|m| {
-                                    if m.editing {
-                                        format!("已选 {} 项", m.selected.len())
-                                    } else {
-                                        let total: usize =
-                                            m.sections.iter().map(|s| s.rows.len()).sum();
-                                        if m.cards {
-                                            format!("共 {total} 张卡片")
-                                        } else {
-                                            format!("共 {total} 项")
-                                        }
-                                    }
-                                })
-                            },
-                        )))
                         .child(
-                            text(move || {
-                                cards_last.with(|v| {
-                                    if v.is_empty() {
-                                        "点击切换激活，右上角可切换卡片/列表".to_owned()
-                                    } else {
-                                        v.clone()
-                                    }
-                                })
-                            })
-                            .flex_1()
-                            .min_w(px(0.))
-                            .truncate()
-                            .text_size(px(12.))
-                            .text_color(|| theme().muted_foreground),
-                        )
-                        .child(when(
-                            move || cards_mode.get() && !editing.get(),
-                            move || {
-                                ui::dropdown()
-                                    .label("布局")
-                                    .native_trigger(true)
-                                    .items(move || {
-                                        let cfg = cards_layout.get();
-                                        vec![
-                                            OptionItem::section(
-                                                "高度对齐",
-                                                [
-                                                    (
-                                                        "h:row",
-                                                        "同行等高",
-                                                        cfg.height == ui::ListCardHeight::EqualRow,
-                                                    ),
-                                                    (
-                                                        "h:all",
-                                                        "全部等高",
-                                                        cfg.height == ui::ListCardHeight::Uniform,
-                                                    ),
-                                                    (
-                                                        "h:auto",
-                                                        "各自高度",
-                                                        cfg.height == ui::ListCardHeight::Intrinsic,
-                                                    ),
-                                                ]
-                                                .map(|(id, label, on)| {
-                                                    OptionItem::new(id, label).checked(on)
-                                                }),
-                                            )
-                                            .single_selection(true),
-                                            OptionItem::section(
-                                                "列宽与列数",
-                                                [
-                                                    (
-                                                        "w:auto",
-                                                        "标准（≥164pt，最多 4 列）",
-                                                        (cfg.min_width.0 - 164.).abs() < 1.
-                                                            && cfg.max_columns == 4,
-                                                    ),
-                                                    (
-                                                        "w:compact",
-                                                        "紧凑（≥118pt，最多 3 列）",
-                                                        (cfg.min_width.0 - 118.).abs() < 1.
-                                                            && cfg.max_columns == 3,
-                                                    ),
-                                                    (
-                                                        "w:wide",
-                                                        "宽卡（≥240pt，自动降列）",
-                                                        (cfg.min_width.0 - 240.).abs() < 1.,
-                                                    ),
-                                                    (
-                                                        "w:single",
-                                                        "单列（最多 1 列）",
-                                                        cfg.max_columns == 1,
-                                                    ),
-                                                ]
-                                                .map(|(id, label, on)| {
-                                                    OptionItem::new(id, label).checked(on)
-                                                }),
-                                            )
-                                            .single_selection(true),
-                                        ]
-                                    })
-                                    .on_select(move |id: &SharedString| match id.as_str() {
-                                        "h:row" => {
-                                            cards_layout.update(|c| {
-                                                c.height = ui::ListCardHeight::EqualRow
-                                            });
-                                            cards_last.set("高度：同行等高".into());
-                                        }
-                                        "h:all" => {
-                                            cards_layout
-                                                .update(|c| c.height = ui::ListCardHeight::Uniform);
-                                            cards_last.set("高度：全部等高".into());
-                                        }
-                                        "h:auto" => {
-                                            cards_layout.update(|c| {
-                                                c.height = ui::ListCardHeight::Intrinsic
-                                            });
-                                            cards_last.set("高度：各自高度".into());
-                                        }
-                                        "w:auto" => {
-                                            cards_layout.update(|c| {
-                                                c.min_width = px(164.);
-                                                c.max_columns = 4;
-                                            });
-                                            cards_last.set("列宽：标准（≥164pt）".into());
-                                        }
-                                        "w:compact" => {
-                                            cards_layout.update(|c| {
-                                                c.min_width = px(118.);
-                                                c.max_columns = 3;
-                                            });
-                                            cards_last
-                                                .set("列宽：紧凑（≥118pt，最多 3 列）".into());
-                                        }
-                                        "w:wide" => {
-                                            cards_layout.update(|c| {
-                                                c.min_width = px(240.);
-                                                c.max_columns = 4;
-                                            });
-                                            cards_last.set("列宽：宽卡（≥240pt）".into());
-                                        }
-                                        "w:single" => {
-                                            cards_layout.update(|c| {
-                                                c.min_width = px(164.);
-                                                c.max_columns = 1;
-                                            });
-                                            cards_last.set("列数：单列".into());
-                                        }
-                                        _ => {}
-                                    })
-                            },
-                        ))
-                        .child(add_or_delete),
+                            safe_horizontal().padding(px(16.)).bottom_safe(true).child(
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_2()
+                                    .py_2()
+                                    .child(ui::badge().variant(ui::BadgeVariant::Secondary).child(
+                                        text(move || {
+                                            cards_model.with(|m| {
+                                                if m.editing {
+                                                    format!("已选 {} 项", m.selected.len())
+                                                } else {
+                                                    let total: usize = m
+                                                        .sections
+                                                        .iter()
+                                                        .map(|s| s.rows.len())
+                                                        .sum();
+                                                    if m.cards {
+                                                        format!("共 {total} 张卡片")
+                                                    } else {
+                                                        format!("共 {total} 项")
+                                                    }
+                                                }
+                                            })
+                                        }),
+                                    ))
+                                    .child(
+                                        text(move || {
+                                            cards_last.with(|v| {
+                                                if v.is_empty() {
+                                                    "点击切换激活，右上角可切换卡片/列表".to_owned()
+                                                } else {
+                                                    v.clone()
+                                                }
+                                            })
+                                        })
+                                        .flex_1()
+                                        .min_w(px(0.))
+                                        .truncate()
+                                        .text_size(px(12.))
+                                        .text_color(|| theme().muted_foreground),
+                                    )
+                                    .child(when(
+                                        move || cards_mode.get() && !editing.get(),
+                                        move || {
+                                            ui::dropdown()
+                                                .label("布局")
+                                                .native_trigger(true)
+                                                .items(move || {
+                                                    let cfg = cards_layout.get();
+                                                    vec![
+                                                        OptionItem::section(
+                                                            "高度对齐",
+                                                            [
+                                                                (
+                                                                    "h:row",
+                                                                    "同行等高",
+                                                                    cfg.height
+                                                                        == ui::ListCardHeight::EqualRow,
+                                                                ),
+                                                                (
+                                                                    "h:all",
+                                                                    "全部等高",
+                                                                    cfg.height
+                                                                        == ui::ListCardHeight::Uniform,
+                                                                ),
+                                                                (
+                                                                    "h:auto",
+                                                                    "各自高度",
+                                                                    cfg.height
+                                                                        == ui::ListCardHeight::Intrinsic,
+                                                                ),
+                                                            ]
+                                                            .map(|(id, label, on)| {
+                                                                OptionItem::new(id, label)
+                                                                    .checked(on)
+                                                            }),
+                                                        )
+                                                        .single_selection(true),
+                                                        OptionItem::section(
+                                                            "列宽与列数",
+                                                            [
+                                                                (
+                                                                    "w:auto",
+                                                                    "标准（≥164pt，最多 4 列）",
+                                                                    (cfg.min_width.0 - 164.).abs()
+                                                                        < 1.
+                                                                        && cfg.max_columns == 4,
+                                                                ),
+                                                                (
+                                                                    "w:compact",
+                                                                    "紧凑（≥118pt，最多 3 列）",
+                                                                    (cfg.min_width.0 - 118.).abs()
+                                                                        < 1.
+                                                                        && cfg.max_columns == 3,
+                                                                ),
+                                                                (
+                                                                    "w:wide",
+                                                                    "宽卡（≥240pt，自动降列）",
+                                                                    (cfg.min_width.0 - 240.).abs()
+                                                                        < 1.,
+                                                                ),
+                                                                (
+                                                                    "w:single",
+                                                                    "单列（最多 1 列）",
+                                                                    cfg.max_columns == 1,
+                                                                ),
+                                                            ]
+                                                            .map(|(id, label, on)| {
+                                                                OptionItem::new(id, label)
+                                                                    .checked(on)
+                                                            }),
+                                                        )
+                                                        .single_selection(true),
+                                                    ]
+                                                })
+                                                .on_select(move |id: &SharedString| {
+                                                    match id.as_str() {
+                                                        "h:row" => {
+                                                            cards_layout.update(|c| {
+                                                                c.height =
+                                                                    ui::ListCardHeight::EqualRow
+                                                            });
+                                                            cards_last.set("高度：同行等高".into());
+                                                        }
+                                                        "h:all" => {
+                                                            cards_layout.update(|c| {
+                                                                c.height =
+                                                                    ui::ListCardHeight::Uniform
+                                                            });
+                                                            cards_last.set("高度：全部等高".into());
+                                                        }
+                                                        "h:auto" => {
+                                                            cards_layout.update(|c| {
+                                                                c.height =
+                                                                    ui::ListCardHeight::Intrinsic
+                                                            });
+                                                            cards_last.set("高度：各自高度".into());
+                                                        }
+                                                        "w:auto" => {
+                                                            cards_layout.update(|c| {
+                                                                c.min_width = px(164.);
+                                                                c.max_columns = 4;
+                                                            });
+                                                            cards_last.set(
+                                                                "列宽：标准（≥164pt）".into(),
+                                                            );
+                                                        }
+                                                        "w:compact" => {
+                                                            cards_layout.update(|c| {
+                                                                c.min_width = px(118.);
+                                                                c.max_columns = 3;
+                                                            });
+                                                            cards_last.set(
+                                                                "列宽：紧凑（≥118pt，最多 3 列）"
+                                                                    .into(),
+                                                            );
+                                                        }
+                                                        "w:wide" => {
+                                                            cards_layout.update(|c| {
+                                                                c.min_width = px(240.);
+                                                                c.max_columns = 4;
+                                                            });
+                                                            cards_last.set(
+                                                                "列宽：宽卡（≥240pt）".into(),
+                                                            );
+                                                        }
+                                                        "w:single" => {
+                                                            cards_layout.update(|c| {
+                                                                c.min_width = px(164.);
+                                                                c.max_columns = 1;
+                                                            });
+                                                            cards_last.set("列数：单列".into());
+                                                        }
+                                                        _ => {}
+                                                    }
+                                                })
+                                        },
+                                    ))
+                                    .child(add_or_delete),
+                            ),
+                        ),
                 ),
         )
 }
@@ -1254,55 +1288,58 @@ fn large_title_demo_page(
                 ))
                 .child(
                     view()
-                        .flex_row()
-                        .items_center()
-                        .gap_3()
-                        .px_4()
-                        .pt_2()
-                        .pb_safe_area_plus(px(8.))
                         .bg(|| theme().background)
                         .border_t_1()
                         .border_color(|| theme().border)
-                        .child(ui::badge().variant(ui::BadgeVariant::Secondary).child(text(
-                            move || {
-                                if !linkage_on.get() {
-                                    "本端仅图标"
-                                } else if collapsed.get() {
-                                    "大标题已折叠"
-                                } else {
-                                    "大标题已展开"
-                                }
-                            },
-                        )))
                         .child(
-                            text(move || {
-                                if !linkage_on.get() {
-                                    "当前平台默认常驻纯图标，点击右侧可开启本端联动"
-                                } else if collapsed.get() {
-                                    "左上角已收起为纯图标，点击仍可切换工作区"
-                                } else {
-                                    "向上滚动折叠大标题，或点击任意笔记测试子页返回"
-                                }
-                            })
-                            .flex_1()
-                            .min_w(px(0.))
-                            .truncate()
-                            .text_size(px(12.))
-                            .text_color(|| theme().muted_foreground),
-                        )
-                        .child(dynamic(move || {
-                            ui::system_controls::list_button(
-                                if linkage_on.get() {
-                                    "关闭联动"
-                                } else {
-                                    "开启联动"
-                                },
-                                ui::SystemButtonStyle::Standard,
-                                false,
-                                (96., 36.),
-                                toggle_platform,
-                            )
-                        })),
+                            safe_horizontal().padding(px(16.)).bottom_safe(true).child(
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_3()
+                                    .py_2()
+                                    .child(ui::badge().variant(ui::BadgeVariant::Secondary).child(
+                                        text(move || {
+                                            if !linkage_on.get() {
+                                                "本端仅图标"
+                                            } else if collapsed.get() {
+                                                "大标题已折叠"
+                                            } else {
+                                                "大标题已展开"
+                                            }
+                                        }),
+                                    ))
+                                    .child(
+                                        text(move || {
+                                            if !linkage_on.get() {
+                                                "当前平台默认常驻纯图标，点击右侧可开启本端联动"
+                                            } else if collapsed.get() {
+                                                "左上角已收起为纯图标，点击仍可切换工作区"
+                                            } else {
+                                                "向上滚动折叠大标题，或点击任意笔记测试子页返回"
+                                            }
+                                        })
+                                        .flex_1()
+                                        .min_w(px(0.))
+                                        .truncate()
+                                        .text_size(px(12.))
+                                        .text_color(|| theme().muted_foreground),
+                                    )
+                                    .child(dynamic(move || {
+                                        ui::system_controls::list_button(
+                                            if linkage_on.get() {
+                                                "关闭联动"
+                                            } else {
+                                                "开启联动"
+                                            },
+                                            ui::SystemButtonStyle::Standard,
+                                            false,
+                                            (96., 36.),
+                                            toggle_platform,
+                                        )
+                                    })),
+                            ),
+                        ),
                 ),
         )
 }

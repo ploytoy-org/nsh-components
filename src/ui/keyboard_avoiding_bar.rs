@@ -67,8 +67,8 @@ pub fn KeyboardAvoidingBar(
     view()
         .absolute()
         .bottom(px(0.))
-        .left(move || inset.get())
-        .right(move || inset.get())
+        .left(move || cx.insets().left + inset.get())
+        .right(move || cx.insets().right + inset.get())
         .mb_keyboard_plus(gap.get_untracked())
         .pb(move || (cx.insets().bottom - nsh_core::element::keyboard_height()).max(px(0.)))
         .pointer_events(move || {

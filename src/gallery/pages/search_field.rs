@@ -2,7 +2,7 @@
 //! - 展示对标 iOS 原生搜索交互的 `ui::search_bar` 四种摆放形态（内联 / 顶部折叠 / 顶部悬浮 / 底部悬浮键盘避让）；
 //! - 保留基础 `ui::search_field`（`nsh-ui::InputGroup` 预设）对照演示。
 
-use crate::gallery::{note, page_bg, section, section_desc};
+use crate::gallery::{note, page_bg, safe_horizontal, section, section_desc};
 use crate::{
     theme::theme,
     ui::{self, SearchBarPlacement},
@@ -94,15 +94,15 @@ pub fn render() -> impl IntoElement {
         .bg(page_bg)
         .child(
             collapsible.bind_scroll(ui::page_scroll(scroll())).flex_1().child(
-                view()
-                    .p_4()
-                    .pt(move || match mode.get().as_ref() {
-                        "top" => px(72.),
-                        "collapsible" => top_spacer + px(12.),
-                        _ => px(16.),
-                    })
-                    .pb(px(120.))
-                    .gap_4()
+                safe_horizontal().padding(px(16.)).bottom_safe(true).child(
+                    view()
+                        .pt(move || match mode.get().as_ref() {
+                            "top" => px(72.),
+                            "collapsible" => top_spacer + px(12.),
+                            _ => px(16.),
+                        })
+                        .pb(px(120.))
+                        .gap_4()
                     .child(
                         section_desc(
                             "SearchBar 摆放模式",
@@ -206,6 +206,7 @@ pub fn render() -> impl IntoElement {
                                 })),
                         ),
                     ),
+                ),
             ),
         )
         .child(when(

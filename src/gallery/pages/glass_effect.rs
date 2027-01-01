@@ -720,7 +720,12 @@ fn GlassEffectPage(cx: Scope<NoEvent>) -> impl IntoElement {
                 return view();
             }
             if mode.as_ref()=="keyboard" {
-                return view().absolute().bottom(px(0.)).left(px(16.)).right(px(16.)).mb_keyboard_plus(px(8.))
+                return view()
+                    .absolute()
+                    .bottom(px(0.))
+                    .left(move || cx.insets().left + px(16.))
+                    .right(move || cx.insets().right + px(16.))
+                    .mb_keyboard_plus(px(8.))
                     .child(when(toolbar,move || {
                         apply_glass_surface(kind(),interactive.get(),tint_idx.get(),tint_alpha_idx.get(),radius_idx.get(),true)
                             .flex_row().items_center().justify_between().px_4().py_1()
@@ -731,7 +736,11 @@ fn GlassEffectPage(cx: Scope<NoEvent>) -> impl IntoElement {
             }
             if mode.as_ref() == "search" {
                 // 同一底边取键盘与安全区的较大值，键盘高度由 NSH 在原生动画中更新。
-                return view().absolute().bottom(px(0.)).left(px(16.)).right(px(16.))
+                return view()
+                    .absolute()
+                    .bottom(px(0.))
+                    .left(move || cx.insets().left + px(16.))
+                    .right(move || cx.insets().right + px(16.))
                     .mb_keyboard_plus(px(8.))
                     .pb(move || (cx.insets().bottom - nsh_core::element::keyboard_height()).max(px(0.)))
                     .flex_row().items_center()
@@ -831,7 +840,10 @@ fn GlassEffectPage(cx: Scope<NoEvent>) -> impl IntoElement {
                     .child(row().gap_2().child(play_btn).child(fav_btn))
             };
 
-            let container = view().absolute().left(px(16.)).right(px(16.));
+            let container = view()
+                .absolute()
+                .left(move || cx.insets().left + px(16.))
+                .right(move || cx.insets().right + px(16.));
             let positioned = if is_top {
                 container.top(move || cx.insets().top + px(8.))
             } else {

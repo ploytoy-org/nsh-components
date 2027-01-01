@@ -43,6 +43,25 @@ fn row_pulse(id: &str) -> AnimatedValue {
     use_context::<TapPulses>().map_or_else(|| animated_value(0.), |pulses| pulses.pulse_for(id))
 }
 
+#[derive(Debug, Clone, PartialEq, Props)]
+struct BasicListSafeXProps {
+    extra: Prop<Points>,
+    plain_bg: Prop<bool>,
+    children: Prop<Children>,
+}
+
+#[component]
+fn BasicListSafeX(props: BasicListSafeXProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    let extra = props.extra;
+    let plain_bg = props.plain_bg;
+    view()
+        .pb_safe_area_plus(px(24.))
+        .pl(move || cx.insets().left + extra.get())
+        .pr(move || cx.insets().right + extra.get())
+        .when(plain_bg.get_untracked(), |v| v.bg(|| theme().card))
+        .child(props.children)
+}
+
 pub(super) struct BasicBodyOptions {
     pub(super) native_controls: Option<Reactive<bool>>,
     pub(super) separator_left: Option<Reactive<Points>>,
@@ -128,18 +147,14 @@ pub(super) fn body(
                     | nsh_core::platform::Os::MacOs
                     | nsh_core::platform::Os::Windows
             );
-        let mut body = view()
-            .pb_safe_area_plus(px(24.))
-            .when(m.cards, |v| {
-                v.px_4().on_layout(move |frame: &Bounds<Points>| {
-                    let w = frame.size.width.0;
-                    if w > 0. && (grid_width.get_untracked() - w).abs() > 1. {
-                        grid_width.set(w);
-                    }
-                })
+        let mut body = view().when(m.cards, |v| {
+            v.on_layout(move |frame: &Bounds<Points>| {
+                let w = frame.size.width.0;
+                if w > 0. && (grid_width.get_untracked() - w).abs() > 1. {
+                    grid_width.set(w);
+                }
             })
-            .when(!m.cards && m.plain, |v| v.bg(|| theme().card))
-            .when(!m.cards && !m.plain, |v| v.px_4());
+        });
         for s in &m.sections {
             if !s.title.is_empty() || s.header_menu.is_some() {
                 body = body.child(header(s, m.disabled || m.editing, native_menu, send));
@@ -395,7 +410,10 @@ pub(super) fn body(
                 );
             }
         }
-        body
+        basic_list_safe_x()
+            .extra(if !m.cards && m.plain { px(0.) } else { px(16.) })
+            .plain_bg(!m.cards && m.plain)
+            .child(body)
     })
 }
 

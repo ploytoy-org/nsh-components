@@ -3,7 +3,7 @@
 //! - 支持左右/底部停靠区显隐、中央区多标签分屏拖拽拆合、布局锁定、紧凑抽屉模式预览、动态新增面板与 JSON 状态序列化。
 
 use crate::{
-    gallery::{note, page_bg, row},
+    gallery::{note, page_bg, row, safe_horizontal},
     theme::theme,
     ui::{
         self, DockArea, DockAreaApi, DockAreaLayout, DockInfo, DockLayout, DockPanel,
@@ -76,13 +76,16 @@ pub fn render() -> impl IntoElement {
         .text_color(|| theme().foreground)
         .child(
             view()
-                .p_3()
-                .gap_2()
                 .bg(|| theme().card)
                 .border_b_1()
                 .border_color(|| theme().border)
                 .child(
-                    row()
+                    safe_horizontal().padding(px(12.)).child(
+                        view()
+                            .py_3()
+                            .gap_2()
+                            .child(
+                                row()
                         .child(
                             ui::button()
                                 .variant(move || {
@@ -220,9 +223,11 @@ pub fn render() -> impl IntoElement {
                                 })),
                         ),
                 ),
+                    ),
+                ),
         )
         .child(
-            view().flex_1().min_h(px(0.)).child(
+            safe_horizontal().padding(px(0.)).fill(true).bottom_safe(true).child(
                 ui::dock_area()
                     .component_ref(&dock_ref)
                     .layout(move || Some(layout.get()))

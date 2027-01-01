@@ -396,6 +396,7 @@ pub fn NativeSheet(props: NativeSheetProps, cx: Scope<NativeSheetEvent>) -> impl
                                 ))
                                 .0;
                                 serde_json::json!({
+                                    "form": form.get(),
                                     "showClose": close_button.get(),
                                     "closeLabel": label,
                                     "tintColor": tint,

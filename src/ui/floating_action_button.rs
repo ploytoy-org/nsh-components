@@ -105,6 +105,32 @@ impl FloatingActionButton {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Props)]
+struct PositionedFabHostProps {
+    right: Prop<Points>,
+    bottom: Prop<Points>,
+    add_bottom_safe_area: Prop<bool>,
+    children: Prop<Children>,
+}
+
+#[component]
+fn PositionedFabHost(props: PositionedFabHostProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    let right = props.right;
+    let bottom = props.bottom;
+    let add_bottom = props.add_bottom_safe_area;
+    view()
+        .absolute()
+        .right(move || cx.insets().right + right.get())
+        .bottom(move || {
+            if add_bottom.get() {
+                cx.insets().bottom + bottom.get()
+            } else {
+                bottom.get()
+            }
+        })
+        .child(props.children)
+}
+
 impl IntoElement for FloatingActionButton {
     fn into_element(self) -> AnyElement {
         let on_press = self.on_press;
@@ -171,11 +197,10 @@ impl IntoElement for FloatingActionButton {
             (18., false)
         };
 
-        view()
-            .absolute()
+        positioned_fab_host()
             .right(self.right)
             .bottom(px(bottom))
-            .when(add_safe_area, |v| v.mb_safe_area())
+            .add_bottom_safe_area(add_safe_area)
             .child(button)
             .into_element()
     }

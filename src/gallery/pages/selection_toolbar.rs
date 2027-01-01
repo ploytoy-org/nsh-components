@@ -1,6 +1,6 @@
 //! SelectionToolbar 示例页面：展示移动端多选底部操作栏与 Ghost/液态玻璃动作按钮。
 
-use crate::gallery::{note, page_bg, row, section_desc};
+use crate::gallery::{note, page_bg, row, safe_horizontal, section_desc};
 use crate::ui::{self, ListAction, ListModel, ListRow, ListSection, SelectionToolbarTone};
 use nsh_core::prelude::*;
 
@@ -55,40 +55,41 @@ pub fn render() -> impl IntoElement {
         .flex_1()
         .bg(page_bg)
         .child(
-            view()
-                .px_4()
-                .pt_3()
-                .pb_2()
-                .gap_2()
-                .child(
-                    row()
-                        .child(
-                            ui::button()
-                                .size(ui::Size::Sm)
-                                .variant(ui::ButtonVariant::Outline)
-                                .on_press(move |_: &_| {
-                                    model.update(|m| {
-                                        m.editing = !m.editing;
-                                        if !m.editing {
-                                            m.selected.clear();
+            safe_horizontal().padding(px(16.)).child(
+                view()
+                    .pt_3()
+                    .pb_2()
+                    .gap_2()
+                    .child(
+                        row()
+                            .child(
+                                ui::button()
+                                    .size(ui::Size::Sm)
+                                    .variant(ui::ButtonVariant::Outline)
+                                    .on_press(move |_: &_| {
+                                        model.update(|m| {
+                                            m.editing = !m.editing;
+                                            if !m.editing {
+                                                m.selected.clear();
+                                            }
+                                        });
+                                    })
+                                    .child(text(move || {
+                                        if editing.get() {
+                                            "退出编辑"
+                                        } else {
+                                            "进入编辑"
                                         }
-                                    });
-                                })
-                                .child(text(move || {
-                                    if editing.get() {
-                                        "退出编辑"
-                                    } else {
-                                        "进入编辑"
-                                    }
-                                })),
-                        )
-                        .child(
-                            ui::badge()
-                                .variant(ui::BadgeVariant::Secondary)
-                                .child(text(move || format!("已选 {} 项", selected_count.get()))),
-                        ),
-                )
-                .child(note(move || last.get())),
+                                    })),
+                            )
+                            .child(
+                                ui::badge().variant(ui::BadgeVariant::Secondary).child(text(
+                                    move || format!("已选 {} 项", selected_count.get()),
+                                )),
+                            ),
+                    )
+                    .child(note(move || last.get())),
+            ),
         )
         .child(ui::native_list_with_options(
             model,

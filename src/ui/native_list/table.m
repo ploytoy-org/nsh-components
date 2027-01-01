@@ -822,6 +822,15 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     __weak typeof(self) weak = self;
     dispatch_async(dispatch_get_main_queue(), ^{ [weak syncLargeTitle:NO]; });
 }
+- (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
+    [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
+    // 竖屏与横屏切换期间 transitionCoordinator 非空，syncLargeTitle 会被跳过；
+    // 旋转完成后主动重新同步一次，确保大标题折叠状态与导航栏紧凑形态即时一致。
+    __weak typeof(self) weak = self;
+    [coordinator animateAlongsideTransition:nil completion:^(__unused id<UIViewControllerTransitionCoordinatorContext> ctx) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [weak syncLargeTitle:NO]; });
+    }];
+}
 - (void)syncLeadingTitleInBar:(UINavigationBar *)bar animated:(BOOL)animated {
     UIBarButtonItem *item = bar.topItem.leftBarButtonItem;
     if (@available(iOS 26.0, *)) {
@@ -900,23 +909,29 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     BOOL largePage = page.navigationItem.largeTitleDisplayMode == UINavigationItemLargeTitleDisplayModeAlways;
     if (self.navigationController.transitionCoordinator || CGRectIsEmpty(bar.bounds)) return;
     if (!bar.prefersLargeTitles && !largePage) return;
-    // iOS 27.2 从小标题页返回后，sizeThatFits 可能一直返回小标题高度。
-    // 仅用它初始化本页基准，折叠时即使字号变化也不要丢弃实测的展开高度。
-    CGFloat height = CGRectGetHeight(bar.bounds);
-    if (self.expandedBarHeight == 0) {
-        self.expandedBarHeight = [bar sizeThatFits:bar.bounds.size].height;
+    // iPhone 横屏等垂直紧凑高度下，UIKit 强制关闭大标题并常驻居中单行标题，
+    // 导航栏高度始终为紧凑态不会随滚动收缩；此时直接视为已折叠，且不用紧凑栏高污染展开基准。
+    BOOL compactHeight = bar.traitCollection.verticalSizeClass == UIUserInterfaceSizeClassCompact ||
+        self.traitCollection.verticalSizeClass == UIUserInterfaceSizeClassCompact;
+    BOOL collapsed = !bar.prefersLargeTitles || compactHeight;
+    if (!collapsed) {
+        // iOS 27.2 从小标题页返回后，sizeThatFits 可能一直返回小标题高度。
+        // 仅用它初始化本页基准，折叠时即使字号变化也不要丢弃实测的展开高度。
+        CGFloat height = CGRectGetHeight(bar.bounds);
+        if (self.expandedBarHeight == 0) {
+            self.expandedBarHeight = [bar sizeThatFits:bar.bounds.size].height;
+        }
+        // 下拉回弹会拉伸导航栏，滚动中偏移和安全区也可能相差一帧。
+        // 只在列表静止于顶部时用真实栏高校准，不记录回弹或转场的中间值。
+        UICollectionView *list = self.collectionView;
+        if (height > self.expandedBarHeight && !list.isTracking && !list.isDecelerating &&
+            fabs(list.contentOffset.y + list.adjustedContentInset.top) < 0.5) {
+            self.expandedBarHeight = height;
+        }
+        CGFloat contraction = self.expandedBarHeight - height;
+        UIFont *font = bar.largeTitleTextAttributes[NSFontAttributeName] ?: [UIFont preferredFontForTextStyle:UIFontTextStyleLargeTitle compatibleWithTraitCollection:bar.traitCollection];
+        collapsed = contraction >= font.lineHeight * (self.collapsed ? 0.55 : 0.8);
     }
-    // 下拉回弹会拉伸导航栏，滚动中偏移和安全区也可能相差一帧。
-    // 只在列表静止于顶部时用真实栏高校准，不记录回弹或转场的中间值。
-    UICollectionView *list = self.collectionView;
-    if (height > self.expandedBarHeight && !list.isTracking && !list.isDecelerating &&
-        fabs(list.contentOffset.y + list.adjustedContentInset.top) < 0.5) {
-        self.expandedBarHeight = height;
-    }
-    CGFloat contraction = self.expandedBarHeight - height;
-    UIFont *font = bar.largeTitleTextAttributes[NSFontAttributeName] ?: [UIFont preferredFontForTextStyle:UIFontTextStyleLargeTitle compatibleWithTraitCollection:bar.traitCollection];
-    BOOL collapsed = !bar.prefersLargeTitles ||
-        contraction >= font.lineHeight * (self.collapsed ? 0.55 : 0.8);
     BOOL changed = self.collapsed != collapsed;
     self.collapsed = collapsed;
     // 兼容静态图文菜单，响应式页面只订阅下面的状态事件。

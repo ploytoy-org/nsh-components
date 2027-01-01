@@ -309,8 +309,8 @@ fn TopFloatingSearchHost(
     view()
         .absolute()
         .top(move || cx.insets().top + px(8.))
-        .left(px(16.))
-        .right(px(16.))
+        .left(move || cx.insets().left + px(16.))
+        .right(move || cx.insets().right + px(16.))
         .child(props.children)
 }
 

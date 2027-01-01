@@ -1,6 +1,6 @@
 //! FloatingActionButton 示例页面：展示分平台/分 iOS 版本自适应的悬浮主操作按钮。
 
-use crate::gallery::{note, page_bg, row, section_desc};
+use crate::gallery::{note, page_bg, row, safe_horizontal, section_desc};
 use crate::{theme::theme, ui};
 use nsh_core::prelude::*;
 
@@ -100,21 +100,23 @@ pub fn render() -> impl IntoElement {
         .bg(page_bg)
         .child(
             scroll().flex_1().child(
-                view()
-                    .p_4()
-                    .pb(px(120.))
-                    .gap_4()
-                    .child(toggle_controls)
-                    .child(inline_preview)
-                    .child(
-                        ui::card().child(
-                            ui::card_content().child(
-                                text("向下滚动观察右下角 FAB 保持悬浮定位与清晰对比度。")
-                                    .text_color(|| theme().muted_foreground)
-                                    .text_size(px(13.)),
+                safe_horizontal().padding(px(16.)).bottom_safe(true).child(
+                    view()
+                        .pt_4()
+                        .pb(px(120.))
+                        .gap_4()
+                        .child(toggle_controls)
+                        .child(inline_preview)
+                        .child(
+                            ui::card().child(
+                                ui::card_content().child(
+                                    text("向下滚动观察右下角 FAB 保持悬浮定位与清晰对比度。")
+                                        .text_color(|| theme().muted_foreground)
+                                        .text_size(px(13.)),
+                                ),
                             ),
                         ),
-                    ),
+                ),
             ),
         )
         .child(dynamic(move || {

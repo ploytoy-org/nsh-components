@@ -35,24 +35,32 @@ struct ScrollSample {
 
 #[derive(Debug, Clone, PartialEq, Props)]
 struct TabBarDemoBodyProps {
+    status_bar_hidden: Prop<bool>,
     children: Prop<Children>,
 }
 
 #[component]
 fn TabBarDemoBody(props: TabBarDemoBodyProps, cx: Scope<NoEvent>) -> impl IntoElement {
-    // 锁定可见状态下的最大顶部安全区（状态栏 + 透明导航栏高度）：
-    // 同步隐藏状态栏时系统 insets.top 会减小，保持顶部留白恒定可彻底避免 Scroll 内容跳动。
+    // 同步隐藏状态栏时系统 insets.top 会减小，隐藏期间冻结顶部留白可彻底避免 Scroll 内容跳动；
+    // 状态栏可见且发生横竖屏旋转时，自动跟随最新 insets.top。
+    let status_bar_hidden = props.status_bar_hidden;
     let stable_top = signal(0.0_f32);
     effect(move || {
         let top = cx.insets().top.0;
-        if top > stable_top.get_untracked() {
+        let hidden = status_bar_hidden.get();
+        if !hidden {
+            if top > 0.0 || stable_top.get_untracked() == 0.0 {
+                stable_top.set(top);
+            }
+        } else if top > stable_top.get_untracked() {
             stable_top.set(top);
         }
     });
     view()
         .pt(move || px(stable_top.get()) + px(12.))
-        .px_4()
-        .pb(px(120.))
+        .pl(move || cx.insets().left + px(16.))
+        .pr(move || cx.insets().right + px(16.))
+        .pb(move || cx.insets().bottom + px(120.))
         .gap_4()
         .child(props.children)
 }
@@ -239,6 +247,7 @@ pub fn render() -> impl IntoElement {
         })
         .child(
             tab_bar_demo_body()
+                .status_bar_hidden(status_bar_hidden)
                 .child(
                     section_desc(
                         "跨平台底部导航栏与顶栏隐藏",

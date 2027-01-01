@@ -3,7 +3,7 @@
 //! - iPadOS / iOS 上底层直接挂载原生 `UISplitViewController`，桌面端与 Android 自动使用可调宽分栏并在窄屏折叠。
 
 use crate::{
-    gallery::{note, page_bg, row},
+    gallery::{note, page_bg, row, safe_horizontal},
     theme::theme,
     ui::{self, ColumnVisibility, SplitColumnWidth},
 };
@@ -184,13 +184,16 @@ pub fn render() -> impl IntoElement {
         .text_color(|| theme().foreground)
         .child(
             view()
-                .p_3()
-                .gap_2()
                 .bg(|| theme().card)
                 .border_b_1()
                 .border_color(|| theme().border)
                 .child(
-                    row()
+                    safe_horizontal().padding(px(12.)).child(
+                        view()
+                            .py_3()
+                            .gap_2()
+                            .child(
+                                row()
                         .child(
                             ui::tabs()
                                 .value(move || {
@@ -250,8 +253,15 @@ pub fn render() -> impl IntoElement {
                 .child(note(
                     "iPadOS / iOS 上底层使用原生 UISplitViewController；桌面与窄屏自动切换为自适应分栏或单栏紧凑态。",
                 )),
+                    ),
+                ),
         )
-        .child(view().flex_1().min_h(px(0.)).child(dynamic(move || {
+        .child(
+            safe_horizontal()
+                .padding(px(0.))
+                .fill(true)
+                .bottom_safe(true)
+                .child(dynamic(move || {
             let mut split = ui::split_view()
                 .column_visibility(move || Some(visibility.get()))
                 .sidebar_width(

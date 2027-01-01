@@ -294,7 +294,8 @@ pub fn TabBar(props: TabBarProps, cx: Scope<TabBarEvent>) -> impl IntoElement {
 
         view()
             .w_full()
-            .px_4()
+            .pl(move || cx.insets().left + px(16.))
+            .pr(move || cx.insets().right + px(16.))
             .pb_3()
             .pt_1()
             .items_center()

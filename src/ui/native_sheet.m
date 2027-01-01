@@ -84,6 +84,7 @@ static void *NSHCSheetCloseKVO = &NSHCSheetCloseKVO;
 @property(nonatomic, strong) NSHCSheetControlDrag *drag;
 @property(nonatomic, assign) void *context;
 @property(nonatomic, assign) NSHSheetEmit emit;
+@property(nonatomic, assign) BOOL form;
 @property(nonatomic, assign) BOOL showClose;
 @property(nonatomic, copy) NSString *closeLabel;
 @property(nonatomic, strong) UIColor *closeTint;
@@ -244,8 +245,29 @@ static void *NSHCSheetCloseKVO = &NSHCSheetCloseKVO;
     }
 }
 
+- (void)configureSheetPresentation {
+    UIViewController *owner = [self sheetOwnerController];
+    if (!owner) return;
+    // 在 presentViewController 开始转场之前提前锁定与 NSH 一致的 modalPresentationStyle
+    // 及 prefersEdgeAttachedInCompactHeight，避免横屏紧凑高度下先按全宽开始弹出动画、
+    // 进入 window 后再切为贴底居中导致明显的“宽→窄”收缩跳变。
+    if (!owner.presentingViewController) {
+        UIModalPresentationStyle style = self.form ? UIModalPresentationFormSheet : UIModalPresentationPageSheet;
+        if (owner.modalPresentationStyle != style) {
+            owner.modalPresentationStyle = style;
+        }
+    }
+    UISheetPresentationController *sheet = owner.sheetPresentationController;
+    if (sheet && !sheet.prefersEdgeAttachedInCompactHeight) {
+        sheet.prefersEdgeAttachedInCompactHeight = YES;
+    }
+}
+
 - (void)updateConfig:(NSDictionary *)config {
     if (![config isKindOfClass:NSDictionary.class]) return;
+    if ([config[@"form"] isKindOfClass:NSNumber.class]) {
+        self.form = [config[@"form"] boolValue];
+    }
     if ([config[@"showClose"] isKindOfClass:NSNumber.class]) {
         self.showClose = [config[@"showClose"] boolValue];
     }
@@ -259,7 +281,15 @@ static void *NSHCSheetCloseKVO = &NSHCSheetCloseKVO;
                                           blue:((rgba >> 8) & 255) / 255.0
                                          alpha:(rgba & 255) / 255.0];
     }
+    [self configureSheetPresentation];
     [self syncCloseButtons];
+}
+
+- (void)didMoveToSuperview {
+    [super didMoveToSuperview];
+    if (self.superview) {
+        [self configureSheetPresentation];
+    }
 }
 
 - (void)didMoveToWindow {
@@ -276,10 +306,7 @@ static void *NSHCSheetCloseKVO = &NSHCSheetCloseKVO;
         content = content.superview;
     }
     if (!content || [content isKindOfClass:UIWindow.class]) return;
-    // 紧凑高度下 UIKit 默认改为全屏，贴底呈现才能继续使用档位和下拉关闭。
-    UIViewController *owner = (UIViewController *)content.nextResponder;
-    while (owner.parentViewController) owner = owner.parentViewController;
-    owner.sheetPresentationController.prefersEdgeAttachedInCompactHeight = YES;
+    [self configureSheetPresentation];
 
     NSHCSheetControlDrag *drag = [[NSHCSheetControlDrag alloc] initWithTarget:nil action:NULL];
     drag.minimumPressDuration = 0;

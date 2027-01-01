@@ -167,6 +167,33 @@ pub(super) fn detail_scroll(
         .into_element()
 }
 
+#[derive(Debug, Clone, PartialEq, Props)]
+pub(super) struct SafeHorizontalProps {
+    #[prop(default = px(16.))]
+    pub padding: Prop<Points>,
+    #[prop(default)]
+    pub fill: Prop<bool>,
+    #[prop(default)]
+    pub bottom_safe: Prop<bool>,
+    pub children: Prop<Children>,
+}
+
+/// 水平安全区避让容器：横屏自动叠加 `cx.insets().left / right`（在 `NativeSheet` 内自动归零不重复缩进）。
+#[component]
+pub(super) fn SafeHorizontal(props: SafeHorizontalProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    let padding = props.padding;
+    let fill = props.fill;
+    let bottom_safe = props.bottom_safe;
+    view()
+        .when(fill.get_untracked(), |v| v.flex_1().min_h(px(0.)))
+        .pl(move || cx.insets().left + padding.get())
+        .pr(move || cx.insets().right + padding.get())
+        .when(bottom_safe.get_untracked(), |v| {
+            v.pb(move || cx.insets().bottom)
+        })
+        .child(props.children)
+}
+
 /// 供示例页（如 `TabBar` 滚动自动隐藏顶栏演示）动态控制所在 `NavPage` 导航栏与状态栏显隐的上下文信号。
 #[derive(Clone, Copy)]
 pub(super) struct GalleryHeaderState {

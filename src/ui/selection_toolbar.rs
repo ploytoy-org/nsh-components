@@ -47,46 +47,66 @@ impl SelectionToolbar {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Props)]
+struct SelectionToolbarGlassHostProps {
+    children: Prop<Children>,
+}
+
+#[component]
+fn SelectionToolbarGlassHost(
+    props: SelectionToolbarGlassHostProps,
+    cx: Scope<NoEvent>,
+) -> impl IntoElement {
+    // iOS 26+ 左右圆钮独立悬浮，中间区域穿透触摸以保留列表滚动与点选，横屏自动避让左右安全区。
+    view()
+        .absolute()
+        .left(px(0.))
+        .right(px(0.))
+        .bottom(move || cx.insets().bottom + px(12.))
+        .pl(move || cx.insets().left + px(20.))
+        .pr(move || cx.insets().right + px(20.))
+        .h(px(48.))
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .pointer_events(PointerEvents::BoxNone)
+        .child(props.children)
+}
+
+#[derive(Debug, Clone, PartialEq, Props)]
+struct SelectionToolbarBarHostProps {
+    children: Prop<Children>,
+}
+
+#[component]
+fn SelectionToolbarBarHost(
+    props: SelectionToolbarBarHostProps,
+    cx: Scope<NoEvent>,
+) -> impl IntoElement {
+    view()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .min_h(px(48.))
+        .pl(move || cx.insets().left + px(16.))
+        .pr(move || cx.insets().right + px(16.))
+        .pt_1()
+        .pb(move || cx.insets().bottom + px(4.))
+        .bg(|| theme().card)
+        .border_t_1()
+        .border_color(|| theme().border)
+        .child(props.children)
+}
+
 impl IntoElement for SelectionToolbar {
     fn into_element(self) -> AnyElement {
         if ui::ios_glass_available() {
-            // iOS 26+ 左右圆钮独立悬浮，中间区域穿透触摸以保留列表滚动与点选。
-            view()
-                .absolute()
-                .left(px(0.))
-                .right(px(0.))
-                .bottom(px(12.))
-                .mb_safe_area()
-                .h(px(48.))
-                .pointer_events(PointerEvents::BoxNone)
-                .child(
-                    view()
-                        .absolute()
-                        .bottom(px(0.))
-                        .left(px(20.))
-                        .child(self.leading),
-                )
-                .child(
-                    view()
-                        .absolute()
-                        .bottom(px(0.))
-                        .right(px(20.))
-                        .child(self.trailing),
-                )
+            selection_toolbar_glass_host()
+                .child(self.leading)
+                .child(self.trailing)
                 .into_element()
         } else {
-            let mut bar = view()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .min_h(px(48.))
-                .px_4()
-                .py_1()
-                .pb_safe_area()
-                .bg(|| theme().card)
-                .border_t_1()
-                .border_color(|| theme().border)
-                .child(self.leading);
+            let mut bar = selection_toolbar_bar_host().child(self.leading);
             if let Some(center) = self.center {
                 bar = bar.child(center);
             }
