@@ -257,30 +257,40 @@ pub fn TabBar(props: TabBarProps, cx: Scope<TabBarEvent>) -> impl IntoElement {
             return view().hidden().into_element();
         }
 
-        let bar = crate::ui::glass_effect(crate::ui::GlassEffect::Regular, true)
-            .rounded_full()
-            .flex_row()
-            .items_center()
-            .justify_around()
-            .px_2()
-            .py(px(6.))
-            .gap_1()
-            // 阻止推入导航页中的横向拖动手势穿透到 iOS 26 全屏内容侧滑返回。
-            .when(cfg!(target_os = "ios"), |v| {
-                v.claim_touches(TouchClaim::on_pan(
-                    nsh_core::PanActivation::default().active_offset_x(px(2.)),
-                ))
-            })
-            .children(entries.into_iter().enumerate().map(|(i, item)| {
-                fallback_tab_item(
-                    i as u32,
-                    item,
-                    selected_index,
-                    label_visibility,
-                    haptics,
-                    cx,
-                )
-            }));
+        let bar = if crate::ui::glass_available() {
+            crate::ui::glass_effect(crate::ui::GlassEffect::Regular, true)
+        } else {
+            // 非液态玻璃平台（Android / 旧 iOS / 桌面 / Web）采用高可读半透明胶囊表面，
+            // 叠加在滚动视图上方时可轻微透出底层滚动内容，视觉上与悬浮胶囊形态统一。
+            view()
+                .bg(|| nsh_core::element::color(theme().card).opacity(0.88))
+                .text_color(|| theme().card_foreground)
+                .border_1()
+                .border_color(|| theme().border.opacity(0.75))
+        }
+        .rounded_full()
+        .flex_row()
+        .items_center()
+        .justify_around()
+        .px_2()
+        .py(px(6.))
+        .gap_1()
+        // 阻止推入导航页中的横向拖动手势穿透到 iOS 26 全屏内容侧滑返回。
+        .when(cfg!(target_os = "ios"), |v| {
+            v.claim_touches(TouchClaim::on_pan(
+                nsh_core::PanActivation::default().active_offset_x(px(2.)),
+            ))
+        })
+        .children(entries.into_iter().enumerate().map(|(i, item)| {
+            fallback_tab_item(
+                i as u32,
+                item,
+                selected_index,
+                label_visibility,
+                haptics,
+                cx,
+            )
+        }));
 
         view()
             .w_full()
@@ -288,6 +298,7 @@ pub fn TabBar(props: TabBarProps, cx: Scope<TabBarEvent>) -> impl IntoElement {
             .pb_3()
             .pt_1()
             .items_center()
+            .pointer_events(PointerEvents::BoxNone)
             .child(bar)
             .into_element()
     })

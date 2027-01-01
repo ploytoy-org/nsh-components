@@ -179,9 +179,13 @@ pub use nsh_ui::{
     tabs_trigger as nsh_tabs_trigger,
 };
 
+pub mod carousel;
 pub mod haptics;
 #[cfg(target_os = "macos")]
 pub(crate) mod macos;
+pub use carousel::*;
+pub mod dock_area;
+pub use dock_area::*;
 pub mod tabs;
 pub use tabs::*;
 pub mod dropdown;
@@ -196,6 +200,8 @@ pub mod keyboard_avoiding_bar;
 pub use keyboard_avoiding_bar::*;
 pub mod link;
 pub use link::*;
+pub mod menu_bar;
+pub use menu_bar::*;
 pub mod menu_defaults;
 pub use menu_defaults::*;
 pub mod native_context_menu;
@@ -222,6 +228,8 @@ pub mod search_field;
 pub use search_field::*;
 pub mod selection_toolbar;
 pub use selection_toolbar::*;
+pub mod split_view;
+pub use split_view::*;
 pub mod system_controls;
 pub use system_controls::*;
 pub mod tab_bar;

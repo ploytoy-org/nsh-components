@@ -468,7 +468,9 @@ pub fn render() -> impl IntoElement {
             })
             .on_change(move |index: &u32| selected.set(*index));
 
-        if cfg!(target_os = "ios") {
+        // iOS 原生底栏以及各平台的胶囊回退底栏均以底部绝对定位叠层覆盖在滚动区域之上，
+        // 使滚动内容可自然延伸并透出在胶囊周围与半透明底栏下方；仅 Android 原生 Material 底栏采用流式贴底占位。
+        if cfg!(target_os = "ios") || is_fallback {
             view()
                 .absolute()
                 .bottom(px(0.))
@@ -485,12 +487,7 @@ pub fn render() -> impl IntoElement {
                 .child(bar)
                 .into_element()
         } else {
-            view()
-                .w_full()
-                .flex_shrink_0()
-                .when(is_fallback, |v| v.pb_safe_area())
-                .child(bar)
-                .into_element()
+            view().w_full().flex_shrink_0().child(bar).into_element()
         }
     });
 

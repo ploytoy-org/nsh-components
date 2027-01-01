@@ -1,0 +1,279 @@
+//! SplitView 示例页面：
+//! - 演示 2 栏 / 3 栏自适应主从导航视图；
+//! - iPadOS / iOS 上底层直接挂载原生 `UISplitViewController`，桌面端与 Android 自动使用可调宽分栏并在窄屏折叠。
+
+use crate::{
+    gallery::{note, page_bg, row},
+    theme::theme,
+    ui::{self, ColumnVisibility, SplitColumnWidth},
+};
+use nsh_core::prelude::*;
+
+const WORKSPACES: &[(&str, &str)] = &[
+    ("my-notes", "我的笔记"),
+    ("engineering", "研发文档"),
+    ("archive", "项目归档"),
+];
+
+const NOTES: &[(&str, &str, &str)] = &[
+    (
+        "n1",
+        "架构设计.md",
+        "跨平台 NSH 组件库与桌面/平板双态布局方案",
+    ),
+    (
+        "n2",
+        "iOS 验收记录.md",
+        "液态玻璃导航栏、原生分栏与手势交互核对",
+    ),
+    ("n3", "发布检查清单.md", "多端构建、自动化测试与签名校验"),
+];
+
+pub fn render() -> impl IntoElement {
+    let triple = signal(true);
+    let visibility = signal(ColumnVisibility::Automatic);
+    let active_ws = signal(SharedString::from("my-notes"));
+    let active_note = signal(SharedString::from("n1"));
+
+    let sidebar_col = nsh_base::nav_stack().flex_1().child(
+        nsh_base::nav_page()
+            .key("split-sidebar")
+            .title("工作区")
+            .header_visible(false)
+            .child(
+                view()
+                    .flex_1()
+                    .bg(|| theme().sidebar)
+                    .p_3()
+                    .gap_2()
+                    .child(
+                        text("工作区")
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(|| theme().muted_foreground),
+                    )
+                    .children(WORKSPACES.iter().map(|&(id, title)| {
+                        let id_s = SharedString::from(id);
+                        ui::button()
+                            .variant(move || {
+                                if active_ws.get().as_ref() == id {
+                                    ui::ButtonVariant::Secondary
+                                } else {
+                                    ui::ButtonVariant::Ghost
+                                }
+                            })
+                            .size(ui::Size::Sm)
+                            .justify_start()
+                            .on_press(move |_: &_| active_ws.set(id_s.clone()))
+                            .child(title)
+                    })),
+            ),
+    );
+
+    let content_col = nsh_base::nav_stack().flex_1().child(
+        nsh_base::nav_page()
+            .key("split-content")
+            .title("笔记列表")
+            .header_visible(false)
+            .child(
+                view()
+                    .flex_1()
+                    .bg(page_bg)
+                    .p_3()
+                    .gap_2()
+                    .child(
+                        text(move || {
+                            let ws = WORKSPACES
+                                .iter()
+                                .find(|&&(id, _)| id == active_ws.get().as_ref())
+                                .map(|&(_, name)| name)
+                                .unwrap_or("工作区");
+                            format!("{ws} · 笔记列表")
+                        })
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(|| theme().muted_foreground),
+                    )
+                    .children(NOTES.iter().map(|&(id, title, summary)| {
+                        let id_s = SharedString::from(id);
+                        view()
+                            .p_3()
+                            .rounded(px(10.))
+                            .bg(move || {
+                                if active_note.get().as_ref() == id {
+                                    theme().secondary
+                                } else {
+                                    theme().card
+                                }
+                            })
+                            .border_1()
+                            .border_color(move || {
+                                if active_note.get().as_ref() == id {
+                                    theme().primary.opacity(0.6)
+                                } else {
+                                    theme().border.opacity(0.6)
+                                }
+                            })
+                            .gap(px(2.))
+                            .cursor(Cursor::Pointer)
+                            .on_press(move || active_note.set(id_s.clone()))
+                            .child(
+                                text(title)
+                                    .text_size(px(14.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(|| theme().foreground),
+                            )
+                            .child(
+                                text(summary)
+                                    .text_size(px(12.))
+                                    .text_color(|| theme().muted_foreground),
+                            )
+                    })),
+            ),
+    );
+
+    let detail_col = nsh_base::nav_stack().flex_1().child(
+        nsh_base::nav_page()
+            .key("split-detail")
+            .title("详情")
+            .header_visible(false)
+            .child(
+                view()
+                    .flex_1()
+                    .bg(|| theme().background)
+                    .p_4()
+                    .gap_3()
+                    .child(
+                        text(move || {
+                            NOTES
+                                .iter()
+                                .find(|&&(id, _, _)| id == active_note.get().as_ref())
+                                .map(|&(_, title, _)| title)
+                                .unwrap_or("未选择")
+                        })
+                        .text_size(px(18.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(|| theme().foreground),
+                    )
+                    .child(note(move || {
+                        let ws = WORKSPACES
+                            .iter()
+                            .find(|&&(id, _)| id == active_ws.get().as_ref())
+                            .map(|&(_, name)| name)
+                            .unwrap_or("工作区");
+                        format!("所属工作区：{ws} · 当前可见性：{:?}", visibility.get())
+                    }))
+                    .child(
+                        text(move || {
+                            NOTES
+                                .iter()
+                                .find(|&&(id, _, _)| id == active_note.get().as_ref())
+                                .map(|&(_, _, summary)| summary)
+                                .unwrap_or("")
+                        })
+                        .text_size(px(14.))
+                        .text_color(|| theme().foreground),
+                    ),
+            ),
+    );
+
+    view()
+        .flex_1()
+        .flex_col()
+        .bg(page_bg)
+        .text_color(|| theme().foreground)
+        .child(
+            view()
+                .p_3()
+                .gap_2()
+                .bg(|| theme().card)
+                .border_b_1()
+                .border_color(|| theme().border)
+                .child(
+                    row()
+                        .child(
+                            ui::tabs()
+                                .value(move || {
+                                    Some(if triple.get() { "triple" } else { "double" }.into())
+                                })
+                                .on_change(move |v: &SharedString| {
+                                    triple.set(v.as_str() == "triple");
+                                })
+                                .child(
+                                    ui::tabs_list()
+                                        .size(ui::Size::Sm)
+                                        .accessibility_label("分栏数量")
+                                        .child(ui::tabs_trigger().value("double").child("双栏"))
+                                        .child(ui::tabs_trigger().value("triple").child("三栏")),
+                                ),
+                        )
+                        .child(
+                            ui::button()
+                                .variant(move || {
+                                    if visibility.get() == ColumnVisibility::All {
+                                        ui::ButtonVariant::Default
+                                    } else {
+                                        ui::ButtonVariant::Outline
+                                    }
+                                })
+                                .size(ui::Size::Sm)
+                                .on_press(move |_: &_| visibility.set(ColumnVisibility::All))
+                                .child("全部展开"),
+                        )
+                        .child(
+                            ui::button()
+                                .variant(move || {
+                                    if visibility.get() == ColumnVisibility::DetailOnly {
+                                        ui::ButtonVariant::Default
+                                    } else {
+                                        ui::ButtonVariant::Outline
+                                    }
+                                })
+                                .size(ui::Size::Sm)
+                                .on_press(move |_: &_| visibility.set(ColumnVisibility::DetailOnly))
+                                .child("仅详情"),
+                        )
+                        .child(
+                            ui::button()
+                                .variant(move || {
+                                    if visibility.get() == ColumnVisibility::Automatic {
+                                        ui::ButtonVariant::Default
+                                    } else {
+                                        ui::ButtonVariant::Outline
+                                    }
+                                })
+                                .size(ui::Size::Sm)
+                                .on_press(move |_: &_| visibility.set(ColumnVisibility::Automatic))
+                                .child("自动"),
+                        ),
+                )
+                .child(note(
+                    "iPadOS / iOS 上底层使用原生 UISplitViewController；桌面与窄屏自动切换为自适应分栏或单栏紧凑态。",
+                )),
+        )
+        .child(view().flex_1().min_h(px(0.)).child(dynamic(move || {
+            let mut split = ui::split_view()
+                .column_visibility(move || Some(visibility.get()))
+                .sidebar_width(
+                    SplitColumnWidth::new()
+                        .min(px(160.))
+                        .ideal(px(200.))
+                        .max(px(280.)),
+                )
+                .content_width(
+                    SplitColumnWidth::new()
+                        .min(px(200.))
+                        .ideal(px(260.))
+                        .max(px(360.)),
+                )
+                .sidebar(sidebar_col.clone())
+                .detail(detail_col.clone())
+                .on_column_visibility_change(move |next: &ColumnVisibility| {
+                    visibility.set(*next);
+                });
+            if triple.get() {
+                split = split.content(content_col.clone());
+            }
+            split.into_element()
+        })))
+}

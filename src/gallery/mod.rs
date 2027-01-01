@@ -178,17 +178,22 @@ pub(super) struct GalleryHeaderState {
 pub(super) fn is_fill_page(key: &str) -> bool {
     matches!(
         key,
-        "floating-action-button"
+        "dock-area"
+            | "floating-action-button"
             | "native-list"
             | "resizable-panel-group"
             | "search-field"
             | "selection-toolbar"
+            | "split-view"
             | "tab-bar"
     )
 }
 
 /// 返回单个组件示例页面，可直接嵌入宿主视图或二级导航中。
 pub fn page(key: &str) -> AnyElement {
+    if key == "dock-area" {
+        return pages::dock_area::render().into_element();
+    }
     if key == "floating-action-button" {
         return pages::floating_action_button::render().into_element();
     }
@@ -197,6 +202,9 @@ pub fn page(key: &str) -> AnyElement {
     }
     if key == "selection-toolbar" {
         return pages::selection_toolbar::render().into_element();
+    }
+    if key == "split-view" {
+        return pages::split_view::render().into_element();
     }
     if key == "native-list" {
         return pages::native_list::render().into_element();

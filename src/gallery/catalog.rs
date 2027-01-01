@@ -1,7 +1,7 @@
-//! 组件目录单一数据源：完整覆盖 `nsh-ui` 全部 56 组件 + 本库专属组件（共 70 项）。
+//! 组件目录单一数据源：完整覆盖 `nsh-ui` 全部组件 + 本库专属扩展组件（共 74 项）。
 //!
 //! 列表分为两组，每组内部严格按组件名称字母升序排列：
-//! 1. **原生扩展与自定义组件（20 项）**：当前仓库新增或提供平台原生/定制扩展能力的组件。
+//! 1. **原生扩展与自定义组件（24 项）**：当前仓库新增或提供平台原生/定制扩展能力的组件。
 //! 2. **NSH 官方组件（50 项）**：使用 `nsh-ui` 的官方组件。
 
 use super::*;
@@ -18,12 +18,14 @@ pub(super) const GROUPS: &[Group] = &[
         title: "原生扩展与自定义组件",
         items: &[
             ("button", "Button", "capsule"),
+            ("carousel", "Carousel", "rectangle.stack.badge.play"),
             ("color-picker", "ColorPicker", "paintpalette"),
             (
                 "context-menu",
                 "ContextMenu",
                 "contextualmenu.and.cursorarrow",
             ),
+            ("dock-area", "DockArea", "uiwindow.split.2x1"),
             ("dropdown", "Dropdown", "filemenu.and.selection"),
             (
                 "floating-action-button",
@@ -32,6 +34,7 @@ pub(super) const GROUPS: &[Group] = &[
             ),
             ("glass-effect", "GlassEffect", "sparkles"),
             ("link", "Link", "link"),
+            ("menu-bar", "MenuBar", "menubar.dock.rectangle"),
             ("native-dialog", "NativeDialog", "exclamationmark.bubble"),
             ("native-list", "NativeList", "list.bullet.rectangle"),
             (
@@ -43,6 +46,7 @@ pub(super) const GROUPS: &[Group] = &[
             ("select", "Select", "chevron.up.chevron.down"),
             ("selection-toolbar", "SelectionToolbar", "checklist"),
             ("slider", "Slider", "slider.horizontal.3"),
+            ("split-view", "SplitView", "sidebar.squares.left"),
             ("switch", "Switch", "switch.2"),
             ("tab-bar", "TabBar", "dock.rectangle"),
             ("tabs", "Tabs", "square.split.2x1"),
@@ -123,14 +127,17 @@ pub(super) const GROUPS: &[Group] = &[
 
 /// 扁平化目录清单（供测试与外部宿主枚举稳定 key，与 `GROUPS` 顺序保持一致）。
 pub const CATALOG: &[(&str, &str)] = &[
-    // 原生扩展与自定义组件 (19)
+    // 原生扩展与自定义组件 (24)
     ("button", "Button"),
+    ("carousel", "Carousel"),
     ("color-picker", "ColorPicker"),
     ("context-menu", "ContextMenu"),
+    ("dock-area", "DockArea"),
     ("dropdown", "Dropdown"),
     ("floating-action-button", "FloatingActionButton"),
     ("glass-effect", "GlassEffect"),
     ("link", "Link"),
+    ("menu-bar", "MenuBar"),
     ("native-dialog", "NativeDialog"),
     ("native-list", "NativeList"),
     ("native-sheet", "NativeSheet"),
@@ -138,6 +145,7 @@ pub const CATALOG: &[(&str, &str)] = &[
     ("select", "Select"),
     ("selection-toolbar", "SelectionToolbar"),
     ("slider", "Slider"),
+    ("split-view", "SplitView"),
     ("switch", "Switch"),
     ("tab-bar", "TabBar"),
     ("tabs", "Tabs"),
@@ -203,14 +211,17 @@ pub(super) fn find_title(key: &str) -> Option<&'static str> {
 
 pub(super) fn render(key: &str) -> AnyElement {
     match key {
-        // 原生扩展与自定义组件 (17)
+        // 原生扩展与自定义组件 (24)
         "button" => pages::button::render().into_element(),
+        "carousel" => pages::carousel::render().into_element(),
         "color-picker" => pages::color_picker::render().into_element(),
         "context-menu" => pages::context_menu::render().into_element(),
+        "dock-area" => pages::dock_area::render().into_element(),
         "dropdown" => pages::dropdown::render().into_element(),
         "floating-action-button" => pages::floating_action_button::render().into_element(),
         "glass-effect" => pages::glass_effect::render().into_element(),
         "link" => pages::link::render().into_element(),
+        "menu-bar" => pages::menu_bar::render().into_element(),
         "native-dialog" => pages::native_dialog::render().into_element(),
         "native-list" => pages::native_list::render().into_element(),
         "native-sheet" => pages::native_sheet::render().into_element(),
@@ -218,6 +229,7 @@ pub(super) fn render(key: &str) -> AnyElement {
         "select" => pages::select::render().into_element(),
         "selection-toolbar" => pages::selection_toolbar::render().into_element(),
         "slider" => pages::slider::render().into_element(),
+        "split-view" => pages::split_view::render().into_element(),
         "switch" => pages::switch::render().into_element(),
         "tab-bar" => pages::tab_bar::render().into_element(),
         "tabs" => pages::tabs::render().into_element(),
@@ -294,10 +306,19 @@ mod tests {
         assert_eq!(GROUPS.len(), 2);
         assert_eq!(GROUPS[0].id, "extended");
         assert_eq!(GROUPS[1].id, "official");
-        assert_eq!(GROUPS[0].items.len(), 20);
+        assert_eq!(GROUPS[0].items.len(), 24);
         assert_eq!(GROUPS[1].items.len(), 50);
 
-        for key in ["context-menu", "tab-bar", "tabs", "title-bar"] {
+        for key in [
+            "carousel",
+            "context-menu",
+            "dock-area",
+            "menu-bar",
+            "split-view",
+            "tab-bar",
+            "tabs",
+            "title-bar",
+        ] {
             assert!(GROUPS[0].items.iter().any(|item| item.0 == key));
         }
         assert!(GROUPS[1].items.iter().any(|item| item.0 == "nsh-tabs"));
