@@ -197,6 +197,7 @@ pub(super) fn table(
                             },
                             "disabled": m.disabled || r.disabled || (m.editing && !r.selectable),
                             "selectable": r.selectable,
+                            "reorderable": m.can_reorder_row(r),
                         })
                     })
                     .collect::<Vec<_>>();
@@ -244,6 +245,7 @@ pub(super) fn table(
             "sections": sections,
             "opened": m.opened,
             "editing": m.editing,
+            "reordering": m.reordering && !m.editing && !m.disabled,
             "clearance": m.bottom_clearance,
             "cards": m.cards,
             "cardLayout": {
@@ -264,6 +266,22 @@ pub(super) fn table(
 
     let receive = move |e: &nsh_core::element::NativeEvent| {
         let v = &e.data;
+        if v.as_array().is_some_and(|a| a.len() == 5) && v[0] == "reorder" {
+            if let (Some(id), Some(section), Some(from), Some(to)) =
+                (v[1].as_str(), v[2].as_str(), v[3].as_u64(), v[4].as_u64())
+            {
+                send(
+                    id,
+                    ListAction::Reorder {
+                        section: section.to_owned(),
+                        from: from as usize,
+                        to: to as usize,
+                    },
+                );
+                revision.update(|n| *n = n.wrapping_add(1));
+            }
+            return;
+        }
         if v.as_array().is_some_and(|a| a.len() == 2) && v[0] == "scroll" {
             if let Some(ctrl) = &collapsible_search
                 && let Some(y) = v[1].as_f64()

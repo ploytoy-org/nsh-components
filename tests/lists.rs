@@ -895,6 +895,22 @@ mod gallery_test {
         app.wait_for("text:示例笔记 01.md").unwrap();
         app.press("text:返回").unwrap();
         app.wait_for("text:专题演示").unwrap();
+
+        // 拖拽排序专题页：验证拖动右侧排序把手重排以及重置顺序
+        app.press("text:拖拽排序").unwrap();
+        app.wait_for("text:BY2").unwrap();
+        app.wait_for("text:The Dø").unwrap();
+        app.drag(
+            "label:拖动排序 BY2",
+            point(px(0.), px(140.)),
+            nsh_testing::DragOptions::default(),
+        )
+        .unwrap();
+        app.wait_for("text:BY2：第 1 位 → 第 3 位").unwrap();
+        app.press("text:重置").unwrap();
+        app.wait_for("text:已重置为默认顺序").unwrap();
+        app.press("text:返回").unwrap();
+        app.wait_for("text:专题演示").unwrap();
     }
 
     #[test]
@@ -1662,4 +1678,78 @@ fn row_colors_and_input_alignment_builders_preserve_defaults_and_overrides() {
     assert_eq!(custom.value_color, ListColor::Muted);
     assert_eq!(custom.chevron_color, ListColor::Primary);
     assert_eq!(custom.input_align, ListInputAlign::Center);
+}
+
+#[test]
+fn reorder_model_validates_constraints_and_moves_rows() {
+    let mut m = ListModel {
+        reordering: true,
+        ..ListModel::default()
+    }
+    .section(
+        ListSection::new("s", "排序")
+            .row(ListRow::new("a", "第一"))
+            .row(ListRow::new("b", "第二"))
+            .row(ListRow::new("c", "第三"))
+            .row(ListRow::new("locked", "锁定").reorderable(false)),
+    );
+
+    assert!(m.accepts(
+        "a",
+        &ListAction::Reorder {
+            section: "s".into(),
+            from: 0,
+            to: 2,
+        }
+    ));
+    // 不可拖入非 reorderable 行或原地移动
+    assert!(!m.accepts(
+        "a",
+        &ListAction::Reorder {
+            section: "s".into(),
+            from: 0,
+            to: 3,
+        }
+    ));
+    assert!(!m.accepts(
+        "locked",
+        &ListAction::Reorder {
+            section: "s".into(),
+            from: 3,
+            to: 0,
+        }
+    ));
+    assert!(!m.accepts(
+        "a",
+        &ListAction::Reorder {
+            section: "s".into(),
+            from: 0,
+            to: 0,
+        }
+    ));
+
+    assert!(m.reorder_row("s", 0, 2));
+    let ids: Vec<&str> = m.sections[0].rows.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(ids, ["b", "c", "a", "locked"]);
+
+    // 编辑多选或关闭排序模式时拒绝排序事件
+    m.editing = true;
+    assert!(!m.accepts(
+        "b",
+        &ListAction::Reorder {
+            section: "s".into(),
+            from: 0,
+            to: 1,
+        }
+    ));
+    m.editing = false;
+    m.reordering = false;
+    assert!(!m.accepts(
+        "b",
+        &ListAction::Reorder {
+            section: "s".into(),
+            from: 0,
+            to: 1,
+        }
+    ));
 }

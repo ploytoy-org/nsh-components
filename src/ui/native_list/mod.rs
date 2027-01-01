@@ -11,6 +11,7 @@ use ui::ScrollTouchExt;
 mod android;
 mod basic;
 mod color;
+mod reorder;
 pub use color::ListColorPresentation;
 
 #[cfg(target_os = "ios")]
@@ -32,6 +33,12 @@ pub enum ListAction {
     Menu(String),
     HeaderMenu(String),
     Input(String),
+    /// 拖拽排序完成：将目标行在所属分组内从 `from` 下标移动到 `to` 下标（回调首参 `id` 为被拖拽行 ID）。
+    Reorder {
+        section: String,
+        from: usize,
+        to: usize,
+    },
 }
 
 /// 列表行类型。
@@ -103,6 +110,8 @@ pub struct ListRow {
     pub chevron_color: ListColor,
     pub disabled: bool,
     pub selectable: bool,
+    /// 在 `ListModel.reordering == true` 时是否允许拖拽排序（`ListRow::new` 默认 `true`，按钮/只读/输入行默认 `false`）。
+    pub reorderable: bool,
     pub checked: bool,
     pub switch_haptics: bool,
     pub android_switch_style: ui::AndroidSwitchStyle,
@@ -132,6 +141,7 @@ impl Default for ListRow {
             chevron_color: ListColor::Default,
             disabled: false,
             selectable: false,
+            reorderable: false,
             checked: false,
             switch_haptics: true,
             android_switch_style: Default::default(),
@@ -159,6 +169,7 @@ impl ListRow {
     pub fn button(mut self) -> Self {
         self.kind = ListKind::Action;
         self.selectable = false;
+        self.reorderable = false;
         self.button_alignment = Some(ListButtonAlignment::Center);
         self
     }
@@ -175,11 +186,12 @@ impl ListRow {
             id: id.into(),
             title: title.into(),
             selectable: true,
+            reorderable: true,
             ..Self::default()
         }
     }
 
-    /// 创建不可点击的纯展示键值行（默认编辑模式下不可多选）。
+    /// 创建不可点击的纯展示键值行（默认编辑模式下不可多选、不可排序）。
     pub fn info(id: impl Into<String>, title: impl Into<String>, value: impl Into<String>) -> Self {
         Self {
             id: id.into(),
@@ -187,14 +199,16 @@ impl ListRow {
             value: value.into(),
             kind: ListKind::Static,
             selectable: false,
+            reorderable: false,
             ..Self::default()
         }
     }
 
-    /// 将当前行设为不可点击的纯展示行（默认编辑模式下不可多选）。
+    /// 将当前行设为不可点击的纯展示行（默认编辑模式下不可多选、不可排序）。
     pub fn static_row(mut self) -> Self {
         self.kind = ListKind::Static;
         self.selectable = false;
+        self.reorderable = false;
         self
     }
 
@@ -238,6 +252,7 @@ impl ListRow {
         self.kind = ListKind::Input(multiline);
         self.value = v.into();
         self.selectable = false;
+        self.reorderable = false;
         self
     }
 
@@ -350,6 +365,12 @@ impl ListRow {
         self
     }
 
+    /// 设置当前行在排序模式（`ListModel.reordering == true`）下是否允许拖拽排序。
+    pub fn reorderable(mut self, v: bool) -> Self {
+        self.reorderable = v;
+        self
+    }
+
     /// 设置当前行的单选激活或勾选状态。
     /// 普通列表在右侧显示主题色对勾；卡片网格模式同时呈现主题色描边、淡主题色底纹与勾选标记。
     pub fn checked(mut self, checked: bool) -> Self {
@@ -425,6 +446,9 @@ pub struct ListModel {
     pub menu: Option<Vec<String>>,
     pub selected: BTreeSet<String>,
     pub editing: bool,
+    /// 是否开启拖拽排序模式：开启后（且非多选编辑/禁用态），`reorderable` 行右侧显示排序把手，
+    /// 支持浮起卡片拖拽排序、边缘自动滚动及双指快速滑动定位。
+    pub reordering: bool,
     pub disabled: bool,
     /// 宿主接受导航请求后设置，返回或拒绝时清空。
     pub opened: Option<String>,
@@ -452,6 +476,24 @@ impl ListModel {
             .find(|r| r.id == id)
     }
 
+    /// 当前模型下指定行是否处于可拖拽排序状态。
+    pub(crate) fn can_reorder_row(&self, row: &ListRow) -> bool {
+        self.reordering && !self.editing && !self.disabled && row.reorderable && !row.disabled
+    }
+
+    /// 在指定分组内把 `from` 下标的行移动到 `to` 下标（用于响应 [`ListAction::Reorder`]）。
+    pub fn reorder_row(&mut self, section_id: &str, from: usize, to: usize) -> bool {
+        let Some(section) = self.sections.iter_mut().find(|s| s.id == section_id) else {
+            return false;
+        };
+        if from >= section.rows.len() || to >= section.rows.len() || from == to {
+            return false;
+        }
+        let row = section.rows.remove(from);
+        section.rows.insert(to, row);
+        true
+    }
+
     fn find(&self, id: &str) -> Option<(&ListSection, &ListRow)> {
         self.sections
             .iter()
@@ -459,6 +501,10 @@ impl ListModel {
     }
 
     fn actions<'a>(&'a self, s: &'a ListSection, r: &'a ListRow) -> &'a [String] {
+        // 排序模式下可拖拽行长按用于浮起排序，不弹出上下文菜单。
+        if self.can_reorder_row(r) {
+            return &[];
+        }
         // 表单控件保留自身的长按交互，只响应行上显式指定的菜单。
         if matches!(
             r.kind,
@@ -528,6 +574,15 @@ impl ListModel {
             }
             ListAction::Color(_) => !self.editing && matches!(r.kind, ListKind::Color(_)),
             ListAction::Input(_) => !self.editing && matches!(r.kind, ListKind::Input(_)),
+            ListAction::Reorder { section, from, to } => {
+                self.can_reorder_row(r)
+                    && s.id == *section
+                    && *from != *to
+                    && s.rows.get(*from).is_some_and(|row| row.id == id)
+                    && s.rows
+                        .get(*to)
+                        .is_some_and(|row| row.reorderable && !row.disabled)
+            }
             _ => self.press(id).as_ref() == Some(a),
         }
     }
@@ -771,6 +826,11 @@ fn resolve_android_nav_top(top: Points, safe_top: Points, fallback: bool) -> Poi
 }
 
 // Android 透明导航栏下读取 cx.insets().top 避让状态栏与标题栏；固定导航栏时为 0。
+#[component]
+fn IosNavigationInset(_props: NavigationInsetProps, cx: Scope<NoEvent>) -> impl IntoElement {
+    view().flex_shrink_0().h(move || cx.insets().top)
+}
+
 #[component]
 fn NavigationInset(props: NavigationInsetProps, cx: Scope<NoEvent>) -> impl IntoElement {
     view().flex_shrink_0().h(move || {
@@ -1034,12 +1094,17 @@ pub fn native_list_with_options(
             }
         }
     };
+    let scroll_ref = element_ref();
+    let basic_reorder = reorder::BasicReorder::new(scroll_ref);
     let collapsible_make = collapsible_search.clone();
     let make_list = move || {
         let android = nsh_core::element::os() == nsh_core::platform::Os::Android;
+        let ios = nsh_core::element::os() == nsh_core::platform::Os::Ios;
         let mut list = ui::page_scroll(scroll())
+            .element_ref(&scroll_ref)
             .flex_1()
             .when(navigation_page, ui::follow_sheet_header)
+            .when(ios && navigation_page, |v| v.child(ios_navigation_inset()))
             .when(android, |v| {
                 let top = signal(if navigation_page {
                     android_nav_top_fallback()
@@ -1083,24 +1148,46 @@ pub fn native_list_with_options(
                 card_layout: card_layout.clone(),
                 safe_area_edges: safe_area_edges.clone(),
                 feedback,
+                reorder: basic_reorder,
             },
             send,
         ))
     };
+    let wrap_reorder = move |content: AnyElement| -> AnyElement {
+        view()
+            .flex_1()
+            .relative()
+            .on_layout(move |frame: &Bounds<Points>| {
+                basic_reorder.set_viewport_height(frame.size.height.0);
+            })
+            .claim_touches(TouchClaim::on_move().capture().ask(
+                move |req: &nsh_core::element::ClaimRequest| {
+                    if basic_reorder.is_dragging() {
+                        req.claim();
+                    }
+                },
+            ))
+            .on_touch(move |event: &nsh_core::TouchEvent| {
+                basic_reorder.handle_touch(event, model, send);
+            })
+            .child(content)
+            .child(reorder::floating_card_overlay(basic_reorder))
+            .into_element()
+    };
     let Some(refresh) = on_refresh else {
         let list = make_list();
-        return if collapsed.is_some() || collapsible_search.is_some() {
-            let collapsible_scroll = collapsible_search.clone();
-            list.on_scroll(move |event: &nsh_core::element::ScrollEvent| {
-                update_collapsed(event.offset.y.max(px(0.)));
+        let collapsible_scroll = collapsible_search.clone();
+        let list = list
+            .on_scroll(move |event: &nsh_core::element::ScrollEvent| {
+                let y = event.offset.y.max(px(0.));
+                basic_reorder.set_scroll_y(y.0);
+                update_collapsed(y);
                 if let Some(ctrl) = &collapsible_scroll {
                     ctrl.on_bound_scroll_y(event.offset.y.0);
                 }
             })
-            .into_element()
-        } else {
-            list.into_element()
-        };
+            .into_element();
+        return wrap_reorder(list);
     };
     // NSH 依据 Refresh 监听器启用下拉手势。只在可刷新性改变时重建滚动容器，
     // 保留当前位置，刷新任务跟随列表而非临时的 Scroll。
@@ -1108,13 +1195,14 @@ pub fn native_list_with_options(
     let offset = stored(px(0.));
     let owner = nsh_core::element::Owner::current();
     let refresh = std::rc::Rc::new(refresh);
-    dynamic(move || {
+    let inner = dynamic(move || {
         let collapsible_scroll = collapsible_search.clone();
         let list = make_list()
             .content_offset(point(px(0.), offset.get()))
             .on_scroll(move |event: &nsh_core::element::ScrollEvent| {
                 let y = event.offset.y.max(px(0.));
                 offset.replace(y);
+                basic_reorder.set_scroll_y(y.0);
                 update_collapsed(y);
                 if let Some(ctrl) = &collapsible_scroll {
                     ctrl.on_bound_scroll_y(event.offset.y.0);
@@ -1169,7 +1257,8 @@ pub fn native_list_with_options(
             list.into_element()
         }
     })
-    .into_element()
+    .into_element();
+    wrap_reorder(inner)
 }
 
 #[cfg(test)]

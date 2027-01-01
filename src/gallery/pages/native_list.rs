@@ -40,6 +40,13 @@ fn initial_list_model() -> ListModel {
                         .symbol("textformat.size")
                         .navigation()
                         .selectable(false),
+                )
+                .row(
+                    Row::new("reorder-demo", "拖拽排序")
+                        .subtitle("右侧排序把手、浮起卡片、边缘自动滚动与双指快速滑动")
+                        .symbol("line.3.horizontal")
+                        .navigation()
+                        .selectable(false),
                 ),
         )
         .section(
@@ -216,6 +223,9 @@ pub(in crate::gallery) fn screens(root: nsh_core::element::NavPage) -> Vec<AnyEl
     let cards_layout = signal(ui::ListCardLayout::default());
     let cards_last = signal(String::new());
     let cards_seq = signal(7u32);
+    let reorder_model = signal(initial_reorder_model());
+    let reorder_basic = signal(!cfg!(target_os = "ios"));
+    let reorder_last = signal(String::new());
 
     let handle = move |id: &str, a: ListAction| {
         model.update(|m| {
@@ -326,6 +336,11 @@ pub(in crate::gallery) fn screens(root: nsh_core::element::NavPage) -> Vec<AnyEl
                     last.set(v.clone());
                     if let Some(r) = m.row_mut(id) {
                         r.value = v;
+                    }
+                }
+                ListAction::Reorder { section, from, to } => {
+                    if m.reorder_row(&section, from, to) {
+                        last.set(format!("{title}：第 {} 位 → 第 {} 位", from + 1, to + 1));
                     }
                 }
             }
@@ -627,6 +642,9 @@ pub(in crate::gallery) fn screens(root: nsh_core::element::NavPage) -> Vec<AnyEl
                     large_title_note,
                     close,
                 );
+            }
+            if id == "reorder-demo" {
+                return reorder_demo_page(reorder_model, reorder_basic, reorder_last, close);
             }
             let title = match id.as_str() {
                 "members" => "工作区成员",
@@ -1367,6 +1385,164 @@ fn large_title_demo_page(
                                             toggle_platform,
                                         )
                                     })),
+                            ),
+                        ),
+                ),
+        )
+}
+
+fn initial_reorder_model() -> ListModel {
+    let tracks = [
+        ("p-01", "BY2", "更新于 1 个月前", "music.note", 0xe11d48),
+        ("p-03", "The Dø", "更新于 1 个月前", "music.note", 0x16a34a),
+        (
+            "p-04",
+            "Fenne Lily",
+            "更新于 1 个月前",
+            "music.note",
+            0xd97706,
+        ),
+        ("p-06", "KOKIA", "更新于 1 个月前", "music.note", 0x0891b2),
+        ("p-07", "Twins", "更新于 1 个月前", "music.note", 0xdb2777),
+        ("p-10", "五月天", "更新于 1 个月前", "music.note", 0x0d9488),
+        ("p-12", "刘若英", "更新于 1 个月前", "music.note", 0xea580c),
+        ("p-13", "单色凌", "更新于 2 个月前", "music.note", 0x4f46e5),
+        (
+            "p-14",
+            "南拳妈妈",
+            "更新于 2 个月前",
+            "music.note",
+            0x059669,
+        ),
+        ("p-15", "卢冠廷", "更新于 2 个月前", "music.note", 0xb45309),
+        ("p-18", "古巨基", "更新于 3 个月前", "music.note", 0x7c3aed),
+        ("p-19", "后弦", "更新于 3 个月前", "music.note", 0x0f766e),
+        ("p-20", "周杰伦", "更新于 3 个月前", "music.note", 0xdc2626),
+    ];
+    let mut section = Section::new("playlists", "歌单排序").footer(
+        "按住右侧排序把手或长按卡片浮起拖拽，拖到上下边缘自动滚动，也可使用第二根手指快速滑动列表。",
+    );
+    for (id, title, subtitle, symbol, color) in tracks {
+        section = section.row(
+            Row::new(id, title)
+                .subtitle(subtitle)
+                .symbol(symbol)
+                .glyph("♪", color),
+        );
+    }
+    ListModel {
+        sections: vec![section],
+        reordering: true,
+        plain: true,
+        ..ListModel::default()
+    }
+}
+
+fn reorder_demo_page(
+    reorder_model: Signal<ListModel>,
+    reorder_basic: Signal<bool>,
+    reorder_last: Signal<String>,
+    close: impl Fn() + Copy + 'static,
+) -> nsh_core::element::NavPage {
+    let reordering = computed(move || reorder_model.with(|m| m.reordering));
+    let handle = move |id: &str, action: ListAction| {
+        if let ListAction::Reorder { section, from, to } = action {
+            reorder_model.update(|m| {
+                let title = m.row_mut(id).map(|r| r.title.clone()).unwrap_or_default();
+                if m.reorder_row(&section, from, to) {
+                    reorder_last.set(format!("{title}：第 {} 位 → 第 {} 位", from + 1, to + 1));
+                }
+            });
+        }
+    };
+    crate::gallery::Header::Inline
+        .page()
+        .key("native-list-reorder-demo")
+        .title("歌单排序")
+        .header_transparent(true)
+        .header_background_on_scroll(true)
+        .on_dismiss(close)
+        .child(ui::sheet_page_back().on_back(close))
+        .header(desktop_nav_header("歌单排序", Some(close), None))
+        .child(
+            view()
+                .flex_1()
+                .bg(page_bg)
+                .child(dynamic(move || {
+                    ui::native_list_with_options(
+                        reorder_model,
+                        reorder_basic.get(),
+                        ui::NativeListOptions::default()
+                            .navigation_page()
+                            .tint_header(),
+                        handle,
+                    )
+                }))
+                .child(
+                    view()
+                        .bg(|| theme().background)
+                        .border_t_1()
+                        .border_color(|| theme().border)
+                        .child(
+                            safe_horizontal().padding(px(16.)).bottom_safe(true).child(
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_2()
+                                    .py_2()
+                                    .child(
+                                        text(move || {
+                                            reorder_last.with(|v| {
+                                                if v.is_empty() {
+                                                    "拖动右侧把手或长按行排序，支持边缘滚动与双指滑动"
+                                                        .to_owned()
+                                                } else {
+                                                    v.clone()
+                                                }
+                                            })
+                                        })
+                                        .flex_1()
+                                        .min_w(px(0.))
+                                        .truncate()
+                                        .text_size(px(12.))
+                                        .text_color(|| theme().muted_foreground),
+                                    )
+                                    .when(cfg!(target_os = "ios"), |v| {
+                                        v.child(dynamic(move || {
+                                            ui::system_controls::list_button(
+                                                if reorder_basic.get() { "Basic" } else { "原生" },
+                                                ui::SystemButtonStyle::Standard,
+                                                false,
+                                                (76., 36.),
+                                                move || reorder_basic.update(|b| *b = !*b),
+                                            )
+                                        }))
+                                    })
+                                    .child(dynamic(move || {
+                                        ui::system_controls::list_button(
+                                            if reordering.get() { "完成" } else { "排序" },
+                                            ui::SystemButtonStyle::Standard,
+                                            false,
+                                            (60., 36.),
+                                            move || {
+                                                reorder_model.update(|m| m.reordering = !m.reordering)
+                                            },
+                                        )
+                                    }))
+                                    .child(ui::system_controls::list_button(
+                                        "重置",
+                                        ui::SystemButtonStyle::Standard,
+                                        false,
+                                        (60., 36.),
+                                        move || {
+                                            let keep_reordering =
+                                                reorder_model.with_untracked(|m| m.reordering);
+                                            let mut reset = initial_reorder_model();
+                                            reset.reordering = keep_reordering;
+                                            reorder_model.set(reset);
+                                            reorder_last.set("已重置为默认顺序".into());
+                                        },
+                                    )),
                             ),
                         ),
                 ),

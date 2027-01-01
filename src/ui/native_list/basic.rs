@@ -72,6 +72,7 @@ pub(super) struct BasicBodyOptions {
     pub(super) card_layout: Option<Reactive<ListCardLayout>>,
     pub(super) safe_area_edges: Option<Reactive<ui::SafeAreaEdges>>,
     pub(super) feedback: RowFeedback,
+    pub(super) reorder: reorder::BasicReorder,
 }
 
 pub(super) fn body(
@@ -87,6 +88,7 @@ pub(super) fn body(
         card_layout,
         safe_area_edges,
         feedback,
+        reorder,
     } = options;
     let grid_width = signal(390.0_f32);
     let uniform_card_height = signal(64.0_f32);
@@ -151,13 +153,14 @@ pub(super) fn body(
                     | nsh_core::platform::Os::MacOs
                     | nsh_core::platform::Os::Windows
             );
-        let mut body = view().when(m.cards, |v| {
-            v.on_layout(move |frame: &Bounds<Points>| {
+        let mut body = view().on_layout(move |frame: &Bounds<Points>| {
+            reorder.set_body_layout(frame.origin.x.0, frame.origin.y.0, frame.size.height.0);
+            if m.cards {
                 let w = frame.size.width.0;
                 if w > 0. && (grid_width.get_untracked() - w).abs() > 1. {
                     grid_width.set(w);
                 }
-            })
+            }
         });
         for s in &m.sections {
             if !s.title.is_empty() || s.header_menu.is_some() {
@@ -292,10 +295,18 @@ pub(super) fn body(
                 }
                 continue;
             }
+            let section_id_layout = s.id.clone();
             let mut card = ui::item_group()
                 .bg(|| theme().card)
                 .text_color(|| theme().card_foreground)
-                .when(!m.plain, |v| v.rounded(|| theme().radius).overflow_hidden());
+                .when(!m.plain, |v| v.rounded(|| theme().radius).overflow_hidden())
+                .on_layout(move |frame: &Bounds<Points>| {
+                    reorder.set_section_origin(
+                        &section_id_layout,
+                        frame.origin.x.0,
+                        frame.origin.y.0,
+                    );
+                });
             if s.title.is_empty() && s.header_menu.is_none() {
                 card = card.mt_4();
             }
@@ -362,6 +373,13 @@ pub(super) fn body(
                 } else {
                     None
                 };
+                let reorder_slot = m.can_reorder_row(r).then(|| RowReorderSlot {
+                    reorder,
+                    section_id: s.id.clone(),
+                    index,
+                    show_icons,
+                    plain: m.plain,
+                });
                 let mut content = row(
                     model,
                     &m,
@@ -373,6 +391,7 @@ pub(super) fn body(
                     },
                     item_padding.clone(),
                     menu.filter(|_| label_menu),
+                    reorder_slot.clone(),
                     send,
                 );
                 if let Some(menu) = menu.filter(|_| !label_menu) {
@@ -399,6 +418,38 @@ pub(super) fn body(
                         .child(menu.android_anchor(r.id.clone(), send))
                         .into_element();
                 }
+                if let Some(slot) = reorder_slot {
+                    let id_rect = r.id.clone();
+                    let sec_off = slot.section_id.clone();
+                    let sec_op = slot.section_id.clone();
+                    let sec_arm = slot.section_id.clone();
+                    let row_arm = r.clone();
+                    content = view()
+                        .on_layout(move |frame: &Bounds<Points>| {
+                            slot.reorder.set_row_rect(&id_rect, frame);
+                        })
+                        .translate_y(move || slot.reorder.row_offset_y(&sec_off, slot.index))
+                        .opacity(move || {
+                            if slot.reorder.is_lifted(&sec_op, slot.index) {
+                                0.0_f32
+                            } else {
+                                1.0_f32
+                            }
+                        })
+                        .on_touch(move |e: &nsh_core::TouchEvent| {
+                            slot.reorder.arm_card_drag(
+                                model,
+                                sec_arm.clone(),
+                                slot.index,
+                                row_arm.clone(),
+                                slot.show_icons,
+                                slot.plain,
+                                e,
+                            );
+                        })
+                        .child(content)
+                        .into_element();
+                }
                 card = card.child(content);
             }
             body = body.child(card);
@@ -415,16 +466,22 @@ pub(super) fn body(
             }
         }
         let edges = safe_area_edges.clone();
-        basic_list_safe_x()
-            .extra(if !m.cards && m.plain { px(0.) } else { px(16.) })
-            .plain_bg(!m.cards && m.plain)
-            .edges(move || {
-                edges.as_ref().map_or(
-                    ui::SafeAreaEdges::HORIZONTAL.with_bottom(true),
-                    Reactive::get,
-                )
+        view()
+            .on_layout(move |frame: &Bounds<Points>| {
+                reorder.set_safe_origin(frame.origin.x.0, frame.origin.y.0);
             })
-            .child(body)
+            .child(
+                basic_list_safe_x()
+                    .extra(if !m.cards && m.plain { px(0.) } else { px(16.) })
+                    .plain_bg(!m.cards && m.plain)
+                    .edges(move || {
+                        edges.as_ref().map_or(
+                            ui::SafeAreaEdges::HORIZONTAL.with_bottom(true),
+                            Reactive::get,
+                        )
+                    })
+                    .child(body),
+            )
     })
 }
 
@@ -589,6 +646,16 @@ struct RowRenderFlags {
     show_icons: bool,
 }
 
+#[derive(Clone)]
+struct RowReorderSlot {
+    reorder: reorder::BasicReorder,
+    section_id: String,
+    index: usize,
+    show_icons: bool,
+    plain: bool,
+}
+
+#[allow(clippy::too_many_arguments)]
 fn row(
     model: Signal<ListModel>,
     m: &ListModel,
@@ -596,6 +663,7 @@ fn row(
     flags: RowRenderFlags,
     item_padding: Option<Reactive<EdgeInsets>>,
     label_menu: Option<RowMenu<'_>>,
+    reorder_slot: Option<RowReorderSlot>,
     send: impl Fn(&str, ListAction) + Copy + 'static,
 ) -> AnyElement {
     let RowRenderFlags {
@@ -900,7 +968,7 @@ fn row(
                     ));
                 } else if r.checked {
                     row = row.child(checkmark());
-                } else if r.kind == ListKind::Navigation {
+                } else if r.kind == ListKind::Navigation && reorder_slot.is_none() {
                     row = row.child(ui::icon().name(ui::IconName::ChevronRight).text_color(
                         move || {
                             resolve_list_color(chevron_color, || {
@@ -911,6 +979,18 @@ fn row(
                 }
             }
         }
+    }
+    let reorder_guard = reorder_slot.as_ref().map(|s| s.reorder);
+    if let Some(slot) = reorder_slot {
+        row = row.child(reorder::reorder_handle(
+            slot.reorder,
+            model,
+            slot.section_id,
+            slot.index,
+            r.clone(),
+            slot.show_icons,
+            slot.plain,
+        ));
     }
     let trailing = r
         .trailing_menu
@@ -934,6 +1014,9 @@ fn row(
         )
         .focus_visible(|v| v.border_2().border_color(|| theme().ring))
         .on_press(move || {
+            if reorder_guard.is_some_and(|r| r.is_dragging()) {
+                return;
+            }
             if let Some(action) = model.with_untracked(|m| m.press(&key)) {
                 if let Some(pulse) = pulse {
                     play_tap(pulse);
@@ -1372,7 +1455,7 @@ fn card_item(
 }
 
 // 仅使用有对应含义的 NSH 图标，无法映射的 SF Symbol 留空。
-fn symbol(name: &str) -> Option<ui::IconName> {
+pub(super) fn symbol(name: &str) -> Option<ui::IconName> {
     use ui::IconName::*;
     Some(match name {
         "square.grid.2x2" | "rectangle.3.group" | "map" => LayoutDashboard,

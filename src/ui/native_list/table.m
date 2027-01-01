@@ -149,7 +149,7 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
 @implementation NSHListCompactItem
 @end
 
-@interface NSHListController : UIViewController <UICollectionViewDelegate, UITextViewDelegate, UITextFieldDelegate, UIGestureRecognizerDelegate>
+@interface NSHListController : UIViewController <UICollectionViewDelegate, UICollectionViewDragDelegate, UICollectionViewDropDelegate, UITextViewDelegate, UITextFieldDelegate, UIGestureRecognizerDelegate>
 @property(nonatomic,strong) UICollectionView *collectionView;
 @property(nonatomic,strong) NSHashTable<UIButton *> *selectTriggers;
 @property(nonatomic,weak) UIView *focusedInput;
@@ -163,12 +163,19 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
 @property(nonatomic,assign) BOOL hasReportedScrollY;
 @property(nonatomic,assign) BOOL cards;
 @property(nonatomic,assign) BOOL plain;
+@property(nonatomic,assign) BOOL multiSelecting;
+@property(nonatomic,assign) BOOL reordering;
+@property(nonatomic,assign) BOOL isDraggingReorder;
+@property(nonatomic,assign) BOOL handledReorderInDrop;
+@property(nonatomic,copy) NSString *draggingKey;
+@property(nonatomic,copy) NSString *draggingSection;
 @property(nonatomic,assign) BOOL hasCheckedCard;
 @property(nonatomic,copy) NSArray<NSNumber *> *itemPadding;
 @property(nonatomic,copy) NSDictionary *cardLayout;
 @property(nonatomic,strong) NSHListCell *measureCell;
 @property(nonatomic,strong) NSHListData *source;
 @property(nonatomic,strong) UIImpactFeedbackGenerator *switchFeedback;
+@property(nonatomic,strong) UIImpactFeedbackGenerator *reorderFeedback;
 @property(nonatomic,copy) NSString *opened;
 @property(nonatomic,copy) NSString *tapped;
 @property(nonatomic,assign) NSUInteger tapGeneration;
@@ -230,6 +237,11 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     NSData *data = [NSJSONSerialization dataWithJSONObject:@[key,kind,value] options:0 error:nil];
     if (data) self.emit(self.context,data.bytes,data.length);
 }
+- (void)emitReorder:(NSString *)key section:(NSString *)section from:(NSInteger)from to:(NSInteger)to {
+    if (!self.emit || !key || !section || from == to || from < 0 || to < 0) return;
+    NSData *data = [NSJSONSerialization dataWithJSONObject:@[@"reorder", key, section, @(from), @(to)] options:0 error:nil];
+    if (data) self.emit(self.context, data.bytes, data.length);
+}
 - (BOOL)textFieldShouldReturn:(UITextField *)field {
     [field resignFirstResponder];
     return YES;
@@ -257,7 +269,7 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
 - (void)handleTap:(UITapGestureRecognizer *)tap {
     [self.collectionView endEditing:YES];
     NSIndexPath *path = [self.collectionView indexPathForItemAtPoint:[tap locationInView:self.collectionView]];
-    if (!path || self.collectionView.isEditing || self.presentedViewController) return;
+    if (!path || self.multiSelecting || self.presentedViewController) return;
     UIView *control = [(NSHListCell *)[self.collectionView cellForItemAtIndexPath:path] accessoryView];
     if (![control isKindOfClass:NSHListMenuButton.class]) return;
     NSHListMenuButton *button = (NSHListMenuButton *)control;
@@ -421,11 +433,13 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     } else if ([r[@"symbol"] length]) content.image = [UIImage systemImageNamed:r[@"symbol"]];
     __weak typeof(self) weak = self;
     if ([kind isEqual:@"open"]) {
-        UICellAccessoryDisclosureIndicator *disclosure = [UICellAccessoryDisclosureIndicator new];
-        UIColor *chevronColor = disabled ? UIColor.tertiaryLabelColor
-            : NSHResolveListColor(r[@"chevronColor"], accent, nil);
-        if (chevronColor) disclosure.tintColor = chevronColor;
-        [accessories addObject:disclosure];
+        if (!(self.reordering && [r[@"reorderable"] boolValue] && !disabled)) {
+            UICellAccessoryDisclosureIndicator *disclosure = [UICellAccessoryDisclosureIndicator new];
+            UIColor *chevronColor = disabled ? UIColor.tertiaryLabelColor
+                : NSHResolveListColor(r[@"chevronColor"], accent, nil);
+            if (chevronColor) disclosure.tintColor = chevronColor;
+            [accessories addObject:disclosure];
+        }
     } else if ([kind isEqual:@"select"] && !disabled && [r[@"selectable"] boolValue]) {
         [accessories addObject:[UICellAccessoryMultiselect new]];
     } else if ([kind isEqual:@"switch"]) {
@@ -549,6 +563,11 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
         cell.accessoryView = label;
     }
     if (cell.accessoryView) [accessories addObject:NSHTrailingView(cell.accessoryView)];
+    if (self.reordering && [r[@"reorderable"] boolValue] && !disabled) {
+        UICellAccessoryReorder *reorder = [[UICellAccessoryReorder alloc] init];
+        reorder.displayedState = UICellAccessoryDisplayedAlways;
+        [accessories addObject:reorder];
+    }
     cell.accessories = accessories;
     if ([r[@"button"] isKindOfClass:NSNumber.class]) {
         content.textProperties.color = accent;
@@ -559,7 +578,7 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     if ([r[@"search"] boolValue]) {
         cell.backgroundConfiguration = UIBackgroundConfiguration.clearConfiguration;
     } else if (self.cards) {
-        BOOL active = !self.collectionView.isEditing && checked && [kind isEqual:@"press"];
+        BOOL active = !self.multiSelecting && checked && [kind isEqual:@"press"];
         cell.backgroundConfiguration = NSHCardBackground(active, accent);
         content.textProperties.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
         content.textProperties.numberOfLines = 2;
@@ -641,9 +660,9 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
                            verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
     return MAX(ceil(fit.height), 64.0);
 }
-- (void)loadView {
+- (UICollectionViewCompositionalLayout *)buildLayout {
     __weak typeof(self) weak = self;
-    UICollectionViewCompositionalLayout *layout = [[UICollectionViewCompositionalLayout alloc]
+    return [[UICollectionViewCompositionalLayout alloc]
         initWithSectionProvider:^NSCollectionLayoutSection *(NSInteger index, id<NSCollectionLayoutEnvironment> environment) {
             NSDictionary *group = [weak.source groupAtIndex:index];
             if (weak.cards) {
@@ -716,26 +735,38 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
                 config.headerMode = UICollectionLayoutListHeaderModeSupplementary;
             if ([group[@"footer"] length]) config.footerMode = UICollectionLayoutListFooterModeSupplementary;
             NSCollectionLayoutSection *section = [NSCollectionLayoutSection sectionWithListConfiguration:config layoutEnvironment:environment];
-            // 通栏保留标题吸顶，但不让下一组的说明悬在当前组的内容上。
-            if (weak.plain && config.footerMode == UICollectionLayoutListFooterModeSupplementary) {
+            // 通栏普通模式保留标题吸顶（尾注不吸顶）；排序模式关闭通栏标题吸顶，
+            // 避免 UIKit 在底部过拉拖拽排序时将吸顶 SectionHeader 错误跳位至列表中部/底部。
+            if (weak.plain && section.boundarySupplementaryItems.count > 0) {
                 NSArray *items = section.boundarySupplementaryItems;
                 for (NSCollectionLayoutBoundarySupplementaryItem *item in items) {
-                    if ([item.elementKind isEqual:UICollectionElementKindSectionFooter]) item.pinToVisibleBounds = NO;
+                    if ([item.elementKind isEqual:UICollectionElementKindSectionFooter]) {
+                        item.pinToVisibleBounds = NO;
+                    } else if (weak.reordering && [item.elementKind isEqual:UICollectionElementKindSectionHeader]) {
+                        item.pinToVisibleBounds = NO;
+                    }
                 }
                 section.boundarySupplementaryItems = items;
             }
             return section;
         }];
-    self.collectionView = [[UICollectionView alloc] initWithFrame:CGRectZero collectionViewLayout:layout];
+}
+- (void)loadView {
+    self.collectionView = [[UICollectionView alloc] initWithFrame:CGRectZero collectionViewLayout:[self buildLayout]];
     self.view = self.collectionView;
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.selectTriggers = [NSHashTable weakObjectsHashTable];
     self.collectionView.delegate = self;
+    self.collectionView.dragDelegate = self;
+    self.collectionView.dropDelegate = self;
+    self.collectionView.dragInteractionEnabled = NO;
+    self.collectionView.reorderingCadence = UICollectionViewReorderingCadenceImmediate;
     self.collectionView.backgroundColor = self.plain ? UIColor.systemBackgroundColor : UIColor.systemGroupedBackgroundColor;
     self.collectionView.alwaysBounceVertical = YES;
-    self.collectionView.allowsMultipleSelectionDuringEditing = YES;
+    self.collectionView.allowsSelectionDuringEditing = YES;
+    self.collectionView.allowsMultipleSelectionDuringEditing = NO;
     [self.collectionView registerClass:NSHListCell.class forCellWithReuseIdentifier:@"row"];
     [self.collectionView registerClass:NSHListCell.class forCellWithReuseIdentifier:@"search"];
     for (NSString *kind in @[UICollectionElementKindSectionHeader, UICollectionElementKindSectionFooter]) {
@@ -757,10 +788,164 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     self.source.supplementaryViewProvider = ^UICollectionReusableView *(__unused UICollectionView *list, NSString *kind, NSIndexPath *path) {
         return [weak supplementary:kind path:path];
     };
+    self.source.reorderingHandlers.canReorderItemHandler = ^BOOL(NSString *item) {
+        if (!weak.reordering) return NO;
+        NSDictionary *row = weak.source.rows[item];
+        return [row[@"reorderable"] boolValue] && ![row[@"disabled"] boolValue];
+    };
+    self.source.reorderingHandlers.didReorderHandler = ^(NSDiffableDataSourceTransaction<NSString *, NSString *> *transaction) {
+        if (weak.handledReorderInDrop || !weak.reordering) return;
+        NSDiffableDataSourceSnapshot<NSString *, NSString *> *before = transaction.initialSnapshot;
+        NSDiffableDataSourceSnapshot<NSString *, NSString *> *after = transaction.finalSnapshot;
+        for (NSString *sec in after.sectionIdentifiers) {
+            NSArray<NSString *> *oldItems = [before itemIdentifiersInSectionWithIdentifier:sec];
+            NSArray<NSString *> *newItems = [after itemIdentifiersInSectionWithIdentifier:sec];
+            if (oldItems.count != newItems.count || [oldItems isEqualToArray:newItems]) continue;
+            NSString *movedKey = nil;
+            NSInteger bestFrom = 0, bestTo = 0, bestDist = 0;
+            for (NSInteger newIdx = 0; newIdx < (NSInteger)newItems.count; newIdx++) {
+                NSString *k = newItems[newIdx];
+                NSInteger oldIdx = [oldItems indexOfObject:k];
+                if (oldIdx == NSNotFound) continue;
+                NSInteger dist = labs(newIdx - oldIdx);
+                if (dist > bestDist) {
+                    bestDist = dist;
+                    movedKey = k;
+                    bestFrom = oldIdx;
+                    bestTo = newIdx;
+                }
+            }
+            if (movedKey && bestFrom != bestTo) {
+                [weak emitReorder:movedKey section:sec from:bestFrom to:bestTo];
+            }
+        }
+    };
+}
+
+- (NSIndexPath *)collectionView:(UICollectionView *)collectionView
+targetIndexPathForMoveOfItemFromOriginalIndexPath:(NSIndexPath *)originalIndexPath
+             atCurrentIndexPath:(NSIndexPath *)currentIndexPath
+            toProposedIndexPath:(NSIndexPath *)proposedIndexPath {
+    if (!self.reordering || proposedIndexPath.section != originalIndexPath.section) {
+        return currentIndexPath;
+    }
+    NSString *key = [self.source itemIdentifierForIndexPath:proposedIndexPath];
+    NSDictionary *row = key ? self.source.rows[key] : nil;
+    if (!row || ![row[@"reorderable"] boolValue] || [row[@"disabled"] boolValue]) {
+        return currentIndexPath;
+    }
+    return proposedIndexPath;
+}
+
+- (NSArray<UIDragItem *> *)collectionView:(UICollectionView *)collectionView
+             itemsForBeginningDragSession:(id<UIDragSession>)session
+                              atIndexPath:(NSIndexPath *)indexPath {
+    if (!self.reordering) return @[];
+    NSString *key = [self.source itemIdentifierForIndexPath:indexPath];
+    NSDictionary *row = key ? self.source.rows[key] : nil;
+    if (!key || ![row[@"reorderable"] boolValue] || [row[@"disabled"] boolValue]) return @[];
+    self.draggingKey = key;
+    self.draggingSection = [self.source sectionIdentifierForIndex:indexPath.section];
+    NSItemProvider *provider = [[NSItemProvider alloc] initWithObject:key];
+    UIDragItem *item = [[UIDragItem alloc] initWithItemProvider:provider];
+    item.localObject = key;
+    return @[item];
+}
+
+- (UIDragPreviewParameters *)collectionView:(UICollectionView *)collectionView
+      dragPreviewParametersForItemAtIndexPath:(NSIndexPath *)indexPath {
+    UICollectionViewCell *cell = [collectionView cellForItemAtIndexPath:indexPath];
+    if (!cell) return nil;
+    // 确保内容配置在 UIKit 截取拖拽预览前完成布局，并使用不透明卡片底色避免透明合成偶发白卡。
+    [cell layoutIfNeeded];
+    UIDragPreviewParameters *params = [[UIDragPreviewParameters alloc] init];
+    params.backgroundColor = self.plain ? UIColor.systemBackgroundColor : UIColor.secondarySystemGroupedBackgroundColor;
+    CGFloat radius = self.cards ? 20.0 : (self.plain ? 12.0 : 16.0);
+    params.visiblePath = [UIBezierPath bezierPathWithRoundedRect:cell.bounds cornerRadius:radius];
+    return params;
+}
+
+- (void)collectionView:(UICollectionView *)collectionView
+    dragSessionWillBegin:(id<UIDragSession>)session {
+    self.isDraggingReorder = YES;
+    self.handledReorderInDrop = NO;
+    if (!self.reorderFeedback) {
+        self.reorderFeedback = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    }
+    [self.reorderFeedback impactOccurred];
+}
+
+- (void)collectionView:(UICollectionView *)collectionView
+     dragSessionDidEnd:(id<UIDragSession>)session {
+    self.isDraggingReorder = NO;
+    self.handledReorderInDrop = NO;
+    self.draggingKey = nil;
+    self.draggingSection = nil;
+}
+
+- (BOOL)collectionView:(UICollectionView *)collectionView
+    canHandleDropSession:(id<UIDropSession>)session {
+    return self.reordering && session.localDragSession != nil;
+}
+
+- (UICollectionViewDropProposal *)collectionView:(UICollectionView *)collectionView
+                            dropSessionDidUpdate:(id<UIDropSession>)session
+                        withDestinationIndexPath:(NSIndexPath *)destinationIndexPath {
+    if (!self.reordering || session.localDragSession == nil) {
+        return [[UICollectionViewDropProposal alloc] initWithDropOperation:UIDropOperationCancel];
+    }
+    if (!destinationIndexPath) {
+        return [[UICollectionViewDropProposal alloc] initWithDropOperation:UIDropOperationMove
+                                                                    intent:UICollectionViewDropIntentUnspecified];
+    }
+    NSString *destSec = [self.source sectionIdentifierForIndex:destinationIndexPath.section];
+    if (!destSec || ![destSec isEqualToString:self.draggingSection]) {
+        return [[UICollectionViewDropProposal alloc] initWithDropOperation:UIDropOperationForbidden];
+    }
+    NSString *destKey = [self.source itemIdentifierForIndexPath:destinationIndexPath];
+    NSDictionary *destRow = destKey ? self.source.rows[destKey] : nil;
+    if (destRow && (![destRow[@"reorderable"] boolValue] || [destRow[@"disabled"] boolValue])) {
+        return [[UICollectionViewDropProposal alloc] initWithDropOperation:UIDropOperationForbidden];
+    }
+    return [[UICollectionViewDropProposal alloc] initWithDropOperation:UIDropOperationMove
+                                                                intent:UICollectionViewDropIntentInsertAtDestinationIndexPath];
+}
+
+- (void)collectionView:(UICollectionView *)collectionView
+    performDropWithCoordinator:(id<UICollectionViewDropCoordinator>)coordinator {
+    id<UICollectionViewDropItem> dropItem = coordinator.items.firstObject;
+    if (!dropItem) return;
+    NSString *key = [dropItem.dragItem.localObject isKindOfClass:NSString.class]
+        ? (NSString *)dropItem.dragItem.localObject
+        : self.draggingKey;
+    NSIndexPath *sourcePath = dropItem.sourceIndexPath ?: (key ? [self.source indexPathForItemIdentifier:key] : nil);
+    NSIndexPath *destPath = coordinator.destinationIndexPath;
+    if (!key || !sourcePath || !destPath || sourcePath.section != destPath.section) return;
+    NSString *sectionId = [self.source sectionIdentifierForIndex:sourcePath.section];
+    if (!sectionId) return;
+    NSArray<NSString *> *items = [self.source.snapshot itemIdentifiersInSectionWithIdentifier:sectionId];
+    if (items.count == 0) return;
+    NSInteger targetIdx = MIN(MAX(0, destPath.item), (NSInteger)items.count - 1);
+    NSString *targetKey = items[targetIdx];
+    NSDictionary *targetRow = self.source.rows[targetKey];
+    if (![targetRow[@"reorderable"] boolValue] || [targetRow[@"disabled"] boolValue]) return;
+    if (sourcePath.item != targetIdx) {
+        NSDiffableDataSourceSnapshot<NSString *, NSString *> *snap = self.source.snapshot;
+        if (targetIdx < sourcePath.item) {
+            [snap moveItemWithIdentifier:key beforeItemWithIdentifier:targetKey];
+        } else {
+            [snap moveItemWithIdentifier:key afterItemWithIdentifier:targetKey];
+        }
+        self.handledReorderInDrop = YES;
+        [self.source applySnapshot:snap animatingDifferences:YES];
+        [self emitReorder:key section:sectionId from:sourcePath.item to:targetIdx];
+    }
+    NSIndexPath *finalPath = [NSIndexPath indexPathForItem:targetIdx inSection:sourcePath.section];
+    [coordinator dropItem:dropItem.dragItem toItemAtIndexPath:finalPath];
 }
 - (void)restore {
-    if (self.returning || (self.selectionDelta && self.collectionView.isEditing)) return;
-    if (self.collectionView.isEditing) {
+    if (self.returning || (self.selectionDelta && self.multiSelecting)) return;
+    if (self.multiSelecting) {
         // 仅校正受控状态的差异，避免反复设置选中打断系统连续拖选。
         NSSet *selected = [NSSet setWithArray:self.collectionView.indexPathsForSelectedItems ?: @[]];
         for (NSIndexPath *path in selected) {
@@ -788,7 +973,7 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
 }
 - (void)syncScrollInsets {
     UICollectionView *list = self.collectionView;
-    if (!list.isEditing && list.contentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentNever) {
+    if (!self.multiSelecting && list.contentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentNever) {
         BOOL atTop = !list.isDragging && !list.isDecelerating && list.contentOffset.y <= -list.adjustedContentInset.top + 0.5;
         list.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentAutomatic;
         if (atTop) list.contentOffset = CGPointMake(list.contentOffset.x, -list.adjustedContentInset.top);
@@ -985,7 +1170,7 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     }
 }
 - (void)syncLargeTitle:(BOOL)animated {
-    if (!self.watchTitle || self.collectionView.isEditing || !self.emit || !self.collectionView.window) return;
+    if (!self.watchTitle || self.multiSelecting || !self.emit || !self.collectionView.window) return;
     UINavigationBar *bar = self.navigationController.navigationBar;
     // 转场中导航栏可能已经属于另一个页面，不能把它的高度记到当前列表。
     UIViewController *page = self.navigationController.topViewController;
@@ -1040,13 +1225,13 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     return [self collectionView:list shouldHighlightItemAtIndexPath:path];
 }
 - (BOOL)collectionView:(UICollectionView *)list shouldBeginMultipleSelectionInteractionAtIndexPath:(NSIndexPath *)path {
-    return list.isEditing && [self collectionView:list shouldHighlightItemAtIndexPath:path];
+    return self.multiSelecting && [self collectionView:list shouldHighlightItemAtIndexPath:path];
 }
 // 同一次拖动可能在一帧内跨过多行。合并 UIKit 回调，避免每行都触发整表序列化及标题布局。
 - (void)flushSelection {
     NSDictionary *changes = self.selectionDelta;
     self.selectionDelta = nil;
-    if (!self.emit || !self.collectionView.isEditing || !changes.count) return;
+    if (!self.emit || !self.multiSelecting || !changes.count) return;
     NSData *data = [NSJSONSerialization dataWithJSONObject:@[@"selection", changes] options:0 error:nil];
     if (data) self.emit(self.context, data.bytes, data.length);
 }
@@ -1061,14 +1246,14 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     self.selectionDelta[key] = @(checked);
 }
 - (void)collectionView:(UICollectionView *)list didDeselectItemAtIndexPath:(NSIndexPath *)path {
-    if (list.isEditing) [self selectionChanged:path checked:NO];
+    if (self.multiSelecting) [self selectionChanged:path checked:NO];
 }
 - (void)holdWheel:(UILongPressGestureRecognizer *)hold {
     if (hold.state == UIGestureRecognizerStateBegan) [self showWheel:hold.view.accessibilityIdentifier];
 }
 - (void)showWheel:(NSString *)key {
     NSDictionary *r = self.source.rows[key];
-    if (![r[@"kind"] isEqual:@"wheel"] || [r[@"disabled"] boolValue] || self.collectionView.isEditing) return;
+    if (![r[@"kind"] isEqual:@"wheel"] || [r[@"disabled"] boolValue] || self.multiSelecting) return;
     [self.collectionView endEditing:YES];
     if (self.presentedViewController || self.wheelPanel) return;
     [self send:key kind:@"activate" value:@YES];
@@ -1084,7 +1269,7 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     });
 }
 - (void)collectionView:(UICollectionView *)list didSelectItemAtIndexPath:(NSIndexPath *)path {
-    if (list.isEditing) {
+    if (self.multiSelecting) {
         [self selectionChanged:path checked:YES];
         return;
     }
@@ -1160,7 +1345,7 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     __weak typeof(self) weak = self;
     dispatch_async(dispatch_get_main_queue(), ^{
         UICollectionView *list = weak.collectionView;
-        if (!weak.watchTitle || !list.window || list.isEditing || list.isTracking || list.isDecelerating) return;
+        if (!weak.watchTitle || !list.window || weak.multiSelecting || list.isTracking || list.isDecelerating) return;
         [list layoutIfNeeded];
         if (list.contentOffset.y > -list.adjustedContentInset.top + 0.5) return;
         UINavigationBar *bar = weak.navigationController.navigationBar;
@@ -1212,16 +1397,25 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     BOOL paddingChanged = !(self.itemPadding == padding || [self.itemPadding isEqual:padding]);
     self.itemPadding = padding;
     BOOL editing = [model[@"editing"] boolValue];
-    BOOL editingChanged = (editing != self.collectionView.isEditing);
-    if (editing != self.collectionView.isEditing) {
+    BOOL editingChanged = (editing != self.multiSelecting);
+    BOOL reordering = [model[@"reordering"] boolValue] && !editing;
+    BOOL reorderingChanged = (reordering != self.reordering);
+    self.multiSelecting = editing;
+    self.reordering = reordering;
+    self.collectionView.allowsMultipleSelectionDuringEditing = editing;
+    self.collectionView.dragInteractionEnabled = reordering;
+    BOOL wantCollectionEditing = editing || reordering;
+    if (editingChanged) {
         [self.collectionView endEditing:YES];
         self.selectionDelta = nil;
-        self.collectionView.editing = editing;
-        if (!editing) {
-            BOOL restoreTop = self.collectionView.contentOffset.y <= -self.collectionView.adjustedContentInset.top + 0.5;
-            [self syncScrollInsets];
-            if (restoreTop && self.watchTitle) [self restoreLargeTitleAtTop];
-        }
+    }
+    if (self.collectionView.isEditing != wantCollectionEditing) {
+        self.collectionView.editing = wantCollectionEditing;
+    }
+    if (editingChanged && !editing) {
+        BOOL restoreTop = self.collectionView.contentOffset.y <= -self.collectionView.adjustedContentInset.top + 0.5;
+        [self syncScrollInsets];
+        if (restoreTop && self.watchTitle) [self restoreLargeTitleAtTop];
     }
     NSDiffableDataSourceSnapshot *snapshot = [NSDiffableDataSourceSnapshot new];
     NSMutableDictionary *rows = [NSMutableDictionary dictionary], *groups = [NSMutableDictionary dictionary];
@@ -1247,7 +1441,7 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
             [snapshot appendItemsWithIdentifiers:@[key] intoSectionWithIdentifier:section];
             NSIndexPath *path = [self.source indexPathForItemIdentifier:key];
             if (!path || refreshHeader) continue;
-            if (cardsChanged || paddingChanged ||
+            if (cardsChanged || paddingChanged || reorderingChanged ||
                 (tintChanged && (NSHRowUsesPrimaryTint(r) || (self.cards && [r[@"checked"] boolValue])))) {
                 [reload addObject:key];
                 continue;
@@ -1338,7 +1532,11 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
             }
         }
     }
-    if (structural || cardsChanged || reload.count || snapshot.reloadedSectionIdentifiers.count)
+    if (self.plain && reorderingChanged) {
+        [self.collectionView setCollectionViewLayout:[self buildLayout] animated:NO];
+    }
+    BOOL dragActive = self.isDraggingReorder || self.collectionView.hasActiveDrag || self.collectionView.hasActiveDrop;
+    if (!dragActive && (structural || cardsChanged || reload.count || snapshot.reloadedSectionIdentifiers.count))
         [self.source applySnapshot:snapshot animatingDifferences:NO];
     if (cardsChanged || (self.cards && (cardLayoutChanged || paddingChanged || editingChanged || checkedChanged || structural || reload.count))) {
         [self.collectionView.collectionViewLayout invalidateLayout];

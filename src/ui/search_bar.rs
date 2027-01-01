@@ -355,15 +355,79 @@ struct TopFloatingSearchHostProps {
     children: Prop<Children>,
 }
 
+// 缓存 iOS 导航栏实测的顶部安全区高度（按 safe_area().top 分桶，避免横竖屏切换串值）：
+// iOS 26 液态玻璃标准导航栏约 54pt，NSH 切 Tab 新建 NavPage 首 1~2 帧尚未收到 UIKit 实测值时
+// 会短暂上报 safe_top 或 safe_top + 44pt，缓存实测值可彻底消除搜索栏切换瞬间的上下闪跳。
+static LAST_IOS_FLOATING_SAFE_TOP: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(0);
+static LAST_IOS_FLOATING_NAV_TOP: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(0);
+
+fn resolve_floating_top_inset(
+    insets_top: Points,
+    safe_top: Points,
+    is_ios: bool,
+    ios26: bool,
+) -> Points {
+    if !is_ios {
+        return insets_top;
+    }
+    let cached_safe =
+        f32::from_bits(LAST_IOS_FLOATING_SAFE_TOP.load(std::sync::atomic::Ordering::Relaxed));
+    let cached_nav =
+        f32::from_bits(LAST_IOS_FLOATING_NAV_TOP.load(std::sync::atomic::Ordering::Relaxed));
+    let same_bucket = cached_nav > safe_top.0 + 44.5 && (cached_safe - safe_top.0).abs() <= 1.0;
+
+    // 实测值明显大于默认估算（iOS 26 液态玻璃顶栏约 safe_top + 54pt）时刷新缓存。
+    if ios26 && insets_top.0 > safe_top.0 + 46.0 {
+        LAST_IOS_FLOATING_SAFE_TOP
+            .store(safe_top.0.to_bits(), std::sync::atomic::Ordering::Relaxed);
+        LAST_IOS_FLOATING_NAV_TOP
+            .store(insets_top.0.to_bits(), std::sync::atomic::Ordering::Relaxed);
+        return insets_top;
+    }
+
+    // 首帧未就绪占位值：
+    // - `<= 0.5`（尚未收到任何安全区回报，仅在已有同桶缓存时兜底）；
+    // - iOS 26+ 导航页首帧常见估算值 `safe_top + 44pt`（实际液态玻璃导航栏高约 54pt）。
+    // 不拦截 `insets_top == safe_top` 的无导航栏页面，避免误加导航栏高度。
+    if insets_top.0 <= 0.5 && same_bucket {
+        return px(cached_nav);
+    }
+    if ios26 && (insets_top.0 - (safe_top.0 + 44.0)).abs() <= 2.0 {
+        return if same_bucket {
+            px(cached_nav)
+        } else {
+            px(safe_top.0 + 54.0)
+        };
+    }
+    insets_top
+}
+
 #[component]
 fn TopFloatingSearchHost(
     props: TopFloatingSearchHostProps,
     cx: Scope<NoEvent>,
 ) -> impl IntoElement {
     let edges = props.edges;
+    let is_ios = cfg!(target_os = "ios");
+    let ios26 = ui::ios_glass_available();
     view()
         .absolute()
-        .top(move || edges.get().apply(cx.insets()).top + px(8.))
+        .top(move || {
+            let applied = edges.get().apply(cx.insets());
+            let top = if edges.get().top {
+                resolve_floating_top_inset(
+                    applied.top,
+                    nsh_core::element::safe_area().top,
+                    is_ios,
+                    ios26,
+                )
+            } else {
+                applied.top
+            };
+            top + px(8.)
+        })
         .left(move || edges.get().apply(cx.insets()).left + px(16.))
         .right(move || edges.get().apply(cx.insets()).right + px(16.))
         .child(props.children)
@@ -796,5 +860,52 @@ impl IntoElement for SearchBar {
                 .child(bar_row)
                 .into_element(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ios26_floating_top_inset_caches_measured_nav_height_without_affecting_plain_pages() {
+        LAST_IOS_FLOATING_SAFE_TOP.store(0, std::sync::atomic::Ordering::Relaxed);
+        LAST_IOS_FLOATING_NAV_TOP.store(0, std::sync::atomic::Ordering::Relaxed);
+
+        let portrait_safe = px(59.);
+        // 非 iOS 原样透传
+        assert_eq!(
+            resolve_floating_top_inset(px(103.), portrait_safe, false, true),
+            px(103.)
+        );
+        // 无导航栏页面（仅状态栏 safe_top）原样透传
+        assert_eq!(
+            resolve_floating_top_inset(portrait_safe, portrait_safe, true, true),
+            portrait_safe
+        );
+        // 冷启动 iOS 26 导航页首帧估算值 safe_top + 44 -> 自动对齐到 safe_top + 54
+        assert_eq!(
+            resolve_floating_top_inset(px(103.), portrait_safe, true, true),
+            px(113.)
+        );
+        // 收到 UIKit 实测值（如 115pt）后写入缓存
+        assert_eq!(
+            resolve_floating_top_inset(px(115.), portrait_safe, true, true),
+            px(115.)
+        );
+        // 再次切 Tab 出现 44pt 首帧占位或 0 占位时直接命中缓存 115pt，无闪跳
+        assert_eq!(
+            resolve_floating_top_inset(px(103.), portrait_safe, true, true),
+            px(115.)
+        );
+        assert_eq!(
+            resolve_floating_top_inset(px(0.), portrait_safe, true, true),
+            px(115.)
+        );
+        // 横屏 safe_top 变化后不复用竖屏缓存
+        assert_eq!(
+            resolve_floating_top_inset(px(44.), px(0.), true, true),
+            px(54.)
+        );
     }
 }

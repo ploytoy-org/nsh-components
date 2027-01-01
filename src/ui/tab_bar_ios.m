@@ -117,7 +117,6 @@ static UIImage *NSHCTabIconImage(NSDictionary *icon,
 @interface NSHCTabPlaceholderVC : UIViewController
 @property(nonatomic,weak) UIScrollView *trackedScrollView;
 @property(nonatomic,weak) UINavigationController *hostedNav;
-@property(nonatomic,weak) UIView *hostedNavOriginalSuperview;
 @end
 @implementation NSHCTabPlaceholderVC
 - (void)loadView {
@@ -142,36 +141,45 @@ static UIImage *NSHCTabIconImage(NSDictionary *icon,
     }
 }
 - (void)adoptNavigationController:(UINavigationController *)nav {
-    if (self.hostedNav == nav) return;
-    [self releaseNavigationControllerToOwner:nil];
+    if (self.hostedNav == nav && nav.parentViewController == self && nav.view.superview == self.view) return;
+    [self releaseNavigationControllerToOwner:nil originalSuperview:nil];
     if (!nav) return;
     [self loadViewIfNeeded];
-    self.hostedNavOriginalSuperview = nav.view.superview;
     if (nav.parentViewController && nav.parentViewController != self) {
         [nav willMoveToParentViewController:nil];
         [nav.view removeFromSuperview];
         [nav removeFromParentViewController];
     }
-    [self addChildViewController:nav];
+    if (nav.parentViewController != self) {
+        [self addChildViewController:nav];
+    }
     nav.view.frame = self.view.bounds;
     nav.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [self.view addSubview:nav.view];
+    if (nav.view.superview != self.view) {
+        [self.view addSubview:nav.view];
+    }
     [nav didMoveToParentViewController:self];
     self.hostedNav = nav;
 }
-- (void)releaseNavigationControllerToOwner:(UIViewController *)fallbackOwner {
+- (void)releaseNavigationControllerToOwner:(UIViewController *)fallbackOwner
+                         originalSuperview:(UIView *)origSuperview {
     UINavigationController *nav = self.hostedNav;
-    UIView *origSuperview = self.hostedNavOriginalSuperview;
     self.hostedNav = nil;
-    self.hostedNavOriginalSuperview = nil;
     if (!nav || nav.parentViewController != self) return;
     [nav willMoveToParentViewController:nil];
     [nav.view removeFromSuperview];
     [nav removeFromParentViewController];
-    if (fallbackOwner && origSuperview && origSuperview.window) {
+    if (!fallbackOwner) return;
+    UIView *targetSuperview = (origSuperview && origSuperview.window) ? origSuperview : fallbackOwner.view;
+    if (targetSuperview && targetSuperview.window) {
         [fallbackOwner addChildViewController:nav];
-        nav.view.frame = origSuperview.bounds;
-        [origSuperview addSubview:nav.view];
+        nav.view.frame = targetSuperview.bounds;
+        nav.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        if (targetSuperview == fallbackOwner.view) {
+            [targetSuperview insertSubview:nav.view atIndex:0];
+        } else {
+            [targetSuperview addSubview:nav.view];
+        }
         [nav didMoveToParentViewController:fallbackOwner];
     }
 }
@@ -415,7 +423,9 @@ API_AVAILABLE(ios(26.0))
 @interface NSHCTabBarHost : UIView <UITabBarControllerDelegate>
 @property(nonatomic,strong) UITabBarController *tabController;
 @property(nonatomic,strong) NSMutableArray<NSHCTabPlaceholderVC *> *placeholders;
+@property(nonatomic,strong) NSMapTable<UINavigationController *, UIView *> *originalNavSuperviews;
 @property(nonatomic,strong) NSHCTabBarVisibilityProxy *visibilityProxy;
+@property(nonatomic,weak) UIViewController *ownerViewController;
 @property(nonatomic,copy) NSArray<NSDictionary *> *lastItems;
 @property(nonatomic,assign) NSInteger lastSearchIndex;
 @property(nonatomic,assign) BOOL lastSearchProminent;
@@ -438,6 +448,7 @@ API_AVAILABLE(ios(26.0))
     self.opaque = NO;
     self.clipsToBounds = NO;
     _placeholders = [NSMutableArray array];
+    _originalNavSuperviews = [NSMapTable weakToWeakObjectsMapTable];
     _lastSearchIndex = -1;
 
     _tabController = [[UITabBarController alloc] init];
@@ -494,6 +505,7 @@ API_AVAILABLE(ios(26.0))
 - (void)attachIfNeeded {
     UIViewController *owner = [self hostViewController];
     if (!owner) return;
+    self.ownerViewController = owner;
     if (self.tabController.parentViewController != owner) {
         if (self.tabController.parentViewController) {
             [self.tabController willMoveToParentViewController:nil];
@@ -592,14 +604,31 @@ API_AVAILABLE(ios(26.0))
     return best;
 }
 
+- (void)rememberOriginalSuperviewForNav:(UINavigationController *)nav {
+    if (!nav || !nav.isViewLoaded) return;
+    UIView *sv = nav.view.superview;
+    if (sv && ![sv isKindOfClass:NSHCTabPassthroughView.class]) {
+        [self.originalNavSuperviews setObject:sv forKey:nav];
+    }
+}
+
 - (void)syncContentScrollView {
+    if (self.applyingFromModel) return;
     UINavigationController *siblingNav = [self findPrimarySiblingNavigationController];
     UIViewController *selected = self.tabController.selectedViewController;
     if (siblingNav && [selected isKindOfClass:NSHCTabPlaceholderVC.class]) {
+        [self rememberOriginalSuperviewForNav:siblingNav];
         NSHCTabPlaceholderVC *selectedVC = (NSHCTabPlaceholderVC *)selected;
         for (NSHCTabPlaceholderVC *vc in self.placeholders) {
             if (vc != selectedVC && vc.hostedNav != nil) {
-                [vc releaseNavigationControllerToOwner:nil];
+                if (vc.hostedNav == siblingNav) {
+                    // 同一导航栈在占位控制器间切换时仅解绑父子关系，原始 superview 由 host 持久保存。
+                    [vc releaseNavigationControllerToOwner:nil originalSuperview:nil];
+                } else {
+                    UIViewController *owner = [self hostViewController] ?: self.ownerViewController;
+                    UIView *orig = [self.originalNavSuperviews objectForKey:vc.hostedNav];
+                    [vc releaseNavigationControllerToOwner:owner originalSuperview:orig];
+                }
             }
         }
         [selectedVC adoptNavigationController:siblingNav];
@@ -770,9 +799,12 @@ API_AVAILABLE(ios(26.0))
         || self.lastLabelsHidden != labelsHidden;
 
     if (rebuild) {
-        UIViewController *owner = [self hostViewController];
+        UIViewController *owner = [self hostViewController] ?: self.ownerViewController;
         for (NSHCTabPlaceholderVC *vc in self.placeholders) {
-            [vc releaseNavigationControllerToOwner:owner];
+            if (vc.hostedNav) {
+                UIView *orig = [self.originalNavSuperviews objectForKey:vc.hostedNav];
+                [vc releaseNavigationControllerToOwner:owner originalSuperview:orig];
+            }
         }
         self.lastItems = items;
         self.lastSearchIndex = searchIndex;
@@ -850,9 +882,9 @@ API_AVAILABLE(ios(26.0))
 - (void)tabBarController:(UITabBarController *)tabBarController
             didSelectTab:(UITab *)selectedTab
              previousTab:(UITab *)previousTab API_AVAILABLE(ios(18.0)) {
+    if (self.applyingFromModel) return;
     [self syncContentScrollView];
     [self scheduleScrollViewResync];
-    if (self.applyingFromModel) return;
     NSNumber *idx = [selectedTab.userInfo isKindOfClass:NSNumber.class] ? selectedTab.userInfo : nil;
     if (idx) {
         [self emitEvent:@{@"kind": @"change", @"index": idx}];
@@ -861,9 +893,12 @@ API_AVAILABLE(ios(26.0))
 
 - (void)detach {
     [NSNotificationCenter.defaultCenter removeObserver:self];
-    UIViewController *owner = [self hostViewController];
+    UIViewController *owner = [self hostViewController] ?: self.ownerViewController;
     for (NSHCTabPlaceholderVC *vc in self.placeholders) {
-        [vc releaseNavigationControllerToOwner:owner];
+        if (vc.hostedNav) {
+            UIView *orig = [self.originalNavSuperviews objectForKey:vc.hostedNav];
+            [vc releaseNavigationControllerToOwner:owner originalSuperview:orig];
+        }
     }
     self.emit = NULL;
     self.rasterize = NULL;
