@@ -225,6 +225,7 @@ UINavigationController *NSHShowSelectPanel(UIViewController *vc, NSDictionary *s
 @property(nonatomic,copy) void (^tap)(void);
 @property(nonatomic,strong) UILongPressGestureRecognizer *panelHold;
 @property(nonatomic,copy) NSDictionary *selectionState;
+@property(nonatomic,strong) UIColor *accentColor;
 @property(nonatomic,weak) UINavigationController *panel;
 @end
 
@@ -303,7 +304,7 @@ UINavigationController *NSHShowSelectPanel(UIViewController *vc, NSDictionary *s
     if (!vc || vc.presentedViewController) return;
     __weak NSHCSelect *weak = self;
     if (tapped && self.tap && [self.selectionState[@"mode"] isEqual:@"Wheel"]) self.tap();
-    self.panel = NSHShowSelectPanel(vc, self.selectionState, self.tintColor, ^(NSString *key) {
+    self.panel = NSHShowSelectPanel(vc, self.selectionState, self.accentColor ?: self.tintColor, ^(NSString *key) {
         [weak choose:key];
     });
     if (self.panel) {
@@ -367,20 +368,23 @@ void nsh_select_update(NSHCSelect *button, NSString *json) {
     button.accessibilityLabel = state[@"prompt"];
     button.accessibilityValue = state[@"title"];
     uint32_t rgba = [state[@"color"] unsignedIntValue];
-    button.tintColor = [UIColor colorWithRed:(rgba>>24)/255. green:((rgba>>16)&255)/255. blue:((rgba>>8)&255)/255. alpha:(rgba&255)/255.];
-    button.panel.view.tintColor = button.tintColor;
-    button.panel.navigationBar.tintColor = button.tintColor;
+    // 使用显式解析的主题色，避免模态弹窗弹出导致 button.tintColor 返回系统 Dimmed 灰色。
+    UIColor *tint = [UIColor colorWithRed:(rgba>>24)/255. green:((rgba>>16)&255)/255. blue:((rgba>>8)&255)/255. alpha:(rgba&255)/255.];
+    button.accentColor = tint;
+    button.tintColor = tint;
+    button.panel.view.tintColor = tint;
+    button.panel.navigationBar.tintColor = tint;
     BOOL system = [state[@"system"] boolValue];
     if (system || [state[@"plain"] boolValue]) {
         UIButtonConfiguration *config = UIButtonConfiguration.plainButtonConfiguration;
-        config.baseForegroundColor = button.tintColor;
+        config.baseForegroundColor = tint;
         if (!system) {
             config.contentInsets = NSDirectionalEdgeInsetsZero;
             config.titleLineBreakMode = NSLineBreakByTruncatingTail;
             button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentTrailing;
         }
         if (![state[@"arrow"] boolValue] && [state[@"actionsOnly"] boolValue]) {
-            config.baseForegroundColor = button.tintColor;
+            config.baseForegroundColor = tint;
             config.attributedTitle = [[NSAttributedString alloc] initWithString:state[@"title"] attributes:@{
                 NSFontAttributeName: [UIFont systemFontOfSize:22]
             }];

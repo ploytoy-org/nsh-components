@@ -182,6 +182,7 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
 @property(nonatomic,copy) NSString *leadingTitle;
 @property(nonatomic,assign) BOOL tintHeader;
 @property(nonatomic,assign) BOOL collapsed;
+@property(nonatomic,strong) UIColor *accentColor;
 @property(nonatomic,strong) NSMutableDictionary<NSString *, NSNumber *> *selectionDelta;
 @end
 static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) {
@@ -209,6 +210,10 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
 }
 
 @implementation NSHListController
+// 读取未受模态弹窗 tintAdjustmentMode=Dimmed 影响的真实主题主色。
+- (UIColor *)resolvedAccentColor {
+    return self.accentColor ?: self.collectionView.tintColor ?: UIColor.systemBlueColor;
+}
 - (void)send:(NSString *)key kind:(NSString *)kind value:(id)value {
     if (!self.emit || !key) return;
     if ([kind isEqual:@"activate"] && !self.notifyActivation) return;
@@ -316,7 +321,7 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     if (!header || ![menu isKindOfClass:NSDictionary.class]) return view;
 
     UIButtonConfiguration *config = [UIButtonConfiguration plainButtonConfiguration];
-    config.baseForegroundColor = self.collectionView.tintColor;
+    config.baseForegroundColor = self.resolvedAccentColor;
     config.attributedTitle = [[NSAttributedString alloc] initWithString:menu[@"title"] attributes:@{
         NSFontAttributeName: [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline]
     }];
@@ -371,8 +376,9 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     content.secondaryText = r[@"subtitle"];
     content.textProperties.numberOfLines = 0;
     content.secondaryTextProperties.numberOfLines = 0;
-    content.textProperties.color = NSHResolveListColor(r[@"titleColor"], self.collectionView.tintColor, UIColor.labelColor);
-    content.secondaryTextProperties.color = NSHResolveListColor(r[@"subtitleColor"], self.collectionView.tintColor, UIColor.secondaryLabelColor);
+    UIColor *accent = self.resolvedAccentColor;
+    content.textProperties.color = NSHResolveListColor(r[@"titleColor"], accent, UIColor.labelColor);
+    content.secondaryTextProperties.color = NSHResolveListColor(r[@"subtitleColor"], accent, UIColor.secondaryLabelColor);
     content.secondaryTextProperties.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
     content.textToSecondaryTextVerticalPadding = 3.0;
     if (self.itemPadding.count == 4) {
@@ -412,7 +418,7 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     if ([kind isEqual:@"open"]) {
         UICellAccessoryDisclosureIndicator *disclosure = [UICellAccessoryDisclosureIndicator new];
         UIColor *chevronColor = disabled ? UIColor.tertiaryLabelColor
-            : NSHResolveListColor(r[@"chevronColor"], self.collectionView.tintColor, nil);
+            : NSHResolveListColor(r[@"chevronColor"], accent, nil);
         if (chevronColor) disclosure.tintColor = chevronColor;
         [accessories addObject:disclosure];
     } else if ([kind isEqual:@"select"] && !disabled && [r[@"selectable"] boolValue]) {
@@ -422,7 +428,7 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
         toggle.on = checked;
         toggle.enabled = !disabled;
         toggle.accessibilityLabel = r[@"title"];
-        toggle.onTintColor = self.collectionView.tintColor;
+        toggle.onTintColor = accent;
         [toggle addAction:[UIAction actionWithHandler:^(UIAction *a) {
             [weak send:key kind:@"switch" value:@([(UISwitch *)a.sender isOn])];
         }] forControlEvents:UIControlEventValueChanged];
@@ -430,7 +436,7 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     } else if ([kind isEqual:@"choose"] || [kind isEqual:@"dropdown"] || [kind isEqual:@"wheel"]) {
         UIButtonConfiguration *config = [UIButtonConfiguration plainButtonConfiguration];
         config.attributedTitle = NSHSelectTitle(r[@"value"], r[@"swatches"][r[@"value"]]);
-        config.baseForegroundColor = self.collectionView.tintColor;
+        config.baseForegroundColor = accent;
         config.contentInsets = NSDirectionalEdgeInsetsMake(0, 8, 0, 0);
         UIImageSymbolConfiguration *sym = [UIImageSymbolConfiguration configurationWithPointSize:12 weight:UIImageSymbolWeightMedium scale:UIImageSymbolScaleSmall];
         config.image = [UIImage systemImageNamed:@"chevron.up.chevron.down" withConfiguration:sym];
@@ -466,7 +472,7 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
         cell.accessoryView = button;
     } else if ([kind isEqual:@"color"]) {
         NSHListColorAccessory *color = [NSHListColorAccessory new];
-        [color update:r tint:self.collectionView.tintColor];
+        [color update:r tint:accent];
         cell.accessoryView = color;
     } else if ([kind isEqual:@"input"] || [kind isEqual:@"area"]) {
         CGFloat listWidth = self.collectionView.bounds.size.width > 0 ? self.collectionView.bounds.size.width : 360.0;
@@ -518,7 +524,7 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
         more.onOpen = ^{ [weak send:key kind:@"activate" value:@YES]; };
         [more setTitle:trailing[0] forState:UIControlStateNormal];
         more.titleLabel.font = [UIFont systemFontOfSize:22];
-        more.tintColor = self.collectionView.tintColor;
+        more.tintColor = accent;
         more.accessibilityLabel = @"更多操作";
         more.bounds = CGRectMake(0,0,44,44);
         more.enabled = !disabled && [trailing[1] count] > 0;
@@ -533,14 +539,14 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
         UILabel *label = [UILabel new];
         label.text = r[@"value"];
         label.textColor = disabled ? UIColor.tertiaryLabelColor
-            : NSHResolveListColor(r[@"valueColor"], self.collectionView.tintColor, UIColor.secondaryLabelColor);
+            : NSHResolveListColor(r[@"valueColor"], accent, UIColor.secondaryLabelColor);
         [label sizeToFit];
         cell.accessoryView = label;
     }
     if (cell.accessoryView) [accessories addObject:NSHTrailingView(cell.accessoryView)];
     cell.accessories = accessories;
     if ([r[@"button"] isKindOfClass:NSNumber.class]) {
-        content.textProperties.color = self.collectionView.tintColor;
+        content.textProperties.color = accent;
         content.textProperties.alignment = [r[@"button"] boolValue] ? UIListContentTextAlignmentCenter : UIListContentTextAlignmentNatural;
         cell.accessibilityTraits |= UIAccessibilityTraitButton;
     }
@@ -549,7 +555,7 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
         cell.backgroundConfiguration = UIBackgroundConfiguration.clearConfiguration;
     } else if (self.cards) {
         BOOL active = !self.collectionView.isEditing && checked && [kind isEqual:@"press"];
-        cell.backgroundConfiguration = NSHCardBackground(active, self.collectionView.tintColor);
+        cell.backgroundConfiguration = NSHCardBackground(active, accent);
         content.textProperties.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
         content.textProperties.numberOfLines = 2;
         content.secondaryTextProperties.numberOfLines = 2;
@@ -609,7 +615,7 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     if ([kind isEqual:@"open"]) {
         UICellAccessoryDisclosureIndicator *disclosure = [UICellAccessoryDisclosureIndicator new];
         UIColor *chevronColor = disabled ? UIColor.tertiaryLabelColor
-            : NSHResolveListColor(r[@"chevronColor"], self.collectionView.tintColor, nil);
+            : NSHResolveListColor(r[@"chevronColor"], self.resolvedAccentColor, nil);
         if (chevronColor) disclosure.tintColor = chevronColor;
         [accessories addObject:disclosure];
     } else if ([kind isEqual:@"select"] && !disabled && [r[@"selectable"] boolValue]) {
@@ -1043,7 +1049,7 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
                             @"prompt":[@"选择" stringByAppendingString:r[@"title"]]};
     __weak typeof(self) weak = self;
     self.wheelKey = key;
-    self.wheelPanel = NSHShowSelectPanel(self, state, self.collectionView.tintColor, ^(NSString *value) {
+    self.wheelPanel = NSHShowSelectPanel(self, state, self.resolvedAccentColor, ^(NSString *value) {
         if ([weak.source.rows[key][@"kind"] isEqual:@"wheel"]) [weak send:key kind:@"choose" value:value];
     });
 }
@@ -1113,7 +1119,7 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
         // 退出编辑后重新挂载时，系统可能把指示器放到列表背景后面。
         [self.collectionView bringSubviewToFront:control];
     }
-    control.tintColor = self.view.tintColor;
+    control.tintColor = self.resolvedAccentColor;
     BOOL refreshing = [model[@"refreshing"] boolValue];
     if (control.isRefreshing == refreshing) return;
     if (refreshing) [control beginRefreshing];
@@ -1148,7 +1154,8 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     if (!self.notifyTitle) self.reportedTitle = NO;
     self.leadingTitle = [model[@"leadingTitle"] isKindOfClass:NSString.class] ? model[@"leadingTitle"] : nil;
     self.watchTitle = self.notifyTitle || self.leadingTitle.length;
-    BOOL tintChanged = ![self.view.tintColor isEqual:tint];
+    BOOL tintChanged = !(self.accentColor && [self.accentColor isEqual:tint]);
+    self.accentColor = tint;
     if (tintChanged) {
         self.view.tintColor = tint;
         // iOS 26 的 Sheet 会为 plain 按钮另选前景色。原位同步行和分组触发器，
@@ -1425,7 +1432,7 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     UIViewController *page = [self navigationContentController];
     if (!page) return;
     NSHSyncNavigationHeaderTint(page,
-                                self.controller.collectionView.tintColor,
+                                self.controller.resolvedAccentColor,
                                 self.controller.tintHeader,
                                 self.controller.tintHeader || self.controller.notifyTitle);
 }
