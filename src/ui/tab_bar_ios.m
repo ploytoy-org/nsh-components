@@ -1,6 +1,14 @@
 #import <UIKit/UIKit.h>
 #import <CoreGraphics/CoreGraphics.h>
+#import <objc/message.h>
 #import <math.h>
+
+static void NSHCSetTabSelectedImage(UITab *tab, UIImage * _Nullable image) API_AVAILABLE(ios(18.0)) {
+    SEL sel = NSSelectorFromString(@"setSelectedImage:");
+    if ([tab respondsToSelector:sel]) {
+        ((void (*)(id, SEL, UIImage * _Nullable))objc_msgSend)(tab, sel, image);
+    }
+}
 
 typedef void (*NSHCTabBarEmit)(void *ctx, const uint8_t *data, size_t len);
 typedef uint8_t *(*NSHCTabSvgRasterize)(const uint8_t *svg, size_t len, uint32_t max_px, uint32_t *out_w, uint32_t *out_h, size_t *out_len);
@@ -866,7 +874,7 @@ API_AVAILABLE(ios(26.0))
                         }
                     }
                     if (@available(iOS 26.1, *)) {
-                        tab.selectedImage = selectedImg;
+                        NSHCSetTabSelectedImage(tab, selectedImg);
                     }
                     tab.badgeValue = badge ? (badge.length ? badge : @"•") : nil;
                 } else if (isSearch) {
@@ -879,7 +887,7 @@ API_AVAILABLE(ios(26.0))
                         searchTab.automaticallyActivatesSearch = searchProminent;
                     }
                     if (@available(iOS 26.1, *)) {
-                        if (selectedImg) searchTab.selectedImage = selectedImg;
+                        if (selectedImg) NSHCSetTabSelectedImage(searchTab, selectedImg);
                     }
                     if (badge) {
                         searchTab.badgeValue = badge.length ? badge : @"•";
@@ -895,7 +903,7 @@ API_AVAILABLE(ios(26.0))
                         return vc;
                     }];
                     if (@available(iOS 26.1, *)) {
-                        if (selectedImg) tab.selectedImage = selectedImg;
+                        if (selectedImg) NSHCSetTabSelectedImage(tab, selectedImg);
                     }
                     if (badge) {
                         tab.badgeValue = badge.length ? badge : @"•";
