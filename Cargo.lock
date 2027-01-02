@@ -1563,7 +1563,7 @@ dependencies = [
 
 [[package]]
 name = "nsh-components"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "block2",
  "cc",
@@ -1591,7 +1591,7 @@ dependencies = [
 
 [[package]]
 name = "nsh-components-example"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "nsh-components",
  "nsh-core",
