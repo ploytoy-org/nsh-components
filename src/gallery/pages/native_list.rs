@@ -1228,7 +1228,7 @@ fn large_title_demo_page(
                         .on_select(move || workspace.set(name.to_owned()))
                 })
                 .collect::<Vec<_>>();
-            let item = if !linkage_on.get() || collapsed.get() {
+            let item = if !linkage_on.get() || (!cfg!(target_os = "ios") && collapsed.get()) {
                 HeaderItem::symbol("externaldrive")
             } else {
                 HeaderItem::symbol_title("externaldrive", current.as_str())
@@ -1316,6 +1316,7 @@ fn large_title_demo_page(
                     ui::NativeListOptions::default()
                         .navigation_page()
                         .tint_header()
+                        .collapsing_leading_title(move || workspace.get())
                         .large_title_collapsed(collapsed)
                         .large_title_collapse_platforms(platforms),
                     move |id, action| {

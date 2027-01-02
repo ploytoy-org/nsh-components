@@ -1101,14 +1101,28 @@ targetIndexPathForMoveOfItemFromOriginalIndexPath:(NSIndexPath *)originalIndexPa
 }
 - (void)syncLeadingTitleInBar:(UINavigationBar *)bar animated:(BOOL)animated {
     UIBarButtonItem *item = bar.topItem.leftBarButtonItem;
+    if (!item || !bar.topItem.leftBarButtonItems.count) return;
     if (@available(iOS 26.0, *)) {
-        // 只替换第一项，让 UIKit 负责玻璃轮廓和内容的双向过渡。
+        // 只替换第一项，让 UIKit 以显式 animated:YES 负责玻璃轮廓和内容的双向过渡。
         UIBarButtonItem *replacement;
         if ([item isKindOfClass:NSHListCompactItem.class]) {
-            if (self.collapsed) return;
-            replacement = ((NSHListCompactItem *)item).expandedItem;
+            NSHListCompactItem *compact = (NSHListCompactItem *)item;
+            if (self.collapsed && self.leadingTitle.length) {
+                // 保持折叠态图标菜单与底层 expandedItem 同步（如工作区列表变更后）。
+                UIButton *expandedBtn = [compact.expandedItem.customView isKindOfClass:UIButton.class]
+                    ? (UIButton *)compact.expandedItem.customView
+                    : nil;
+                if (expandedBtn.menu && compact.menu != expandedBtn.menu) {
+                    compact.menu = expandedBtn.menu;
+                }
+                compact.enabled = compact.expandedItem.enabled && (!expandedBtn || expandedBtn.enabled);
+                compact.tintColor = compact.expandedItem.tintColor;
+                compact.accessibilityLabel = compact.expandedItem.accessibilityLabel ?: expandedBtn.accessibilityLabel;
+                return;
+            }
+            replacement = compact.expandedItem;
         } else {
-            if (!self.collapsed || ![item.customView isKindOfClass:UIButton.class]) return;
+            if (!self.collapsed || !self.leadingTitle.length || ![item.customView isKindOfClass:UIButton.class]) return;
             UIButton *button = (UIButton *)item.customView;
             UIButtonConfiguration *config = button.configuration;
             if (!button.menu || !config.image || ![config.title isEqual:self.leadingTitle]) return;
@@ -1119,6 +1133,7 @@ targetIndexPathForMoveOfItemFromOriginalIndexPath:(NSIndexPath *)originalIndexPa
             compact.accessibilityLabel = item.accessibilityLabel ?: button.accessibilityLabel;
             replacement = compact;
         }
+        if (!replacement) return;
         NSMutableArray *items = [bar.topItem.leftBarButtonItems mutableCopy];
         items[0] = replacement;
         BOOL animate = animated && bar.window && !UIAccessibilityIsReduceMotionEnabled();
@@ -1393,7 +1408,17 @@ targetIndexPathForMoveOfItemFromOriginalIndexPath:(NSIndexPath *)originalIndexPa
     NSNumber *dismissOnTap = model[@"dismissKeyboardOnTap"];
     self.dismissKeyboardOnTap = [dismissOnTap isKindOfClass:NSNumber.class] ? dismissOnTap.boolValue : YES;
     if (!self.watchScroll) self.hasReportedScrollY = NO;
-    self.leadingTitle = [model[@"leadingTitle"] isKindOfClass:NSString.class] ? model[@"leadingTitle"] : nil;
+    NSString *nextLeading = [model[@"leadingTitle"] isKindOfClass:NSString.class] ? model[@"leadingTitle"] : nil;
+    BOOL leadingChanged = !(self.leadingTitle == nextLeading || [self.leadingTitle isEqual:nextLeading]);
+    if (leadingChanged && !nextLeading.length && self.collapsed) {
+        // 动态关闭联动时立即还原已折叠的左栏按钮（兼容 iOS 26+ 与 iOS 18）。
+        UINavigationBar *bar = self.navigationController.navigationBar;
+        if (bar) {
+            self.collapsed = NO;
+            [self syncLeadingTitleInBar:bar animated:NO];
+        }
+    }
+    self.leadingTitle = nextLeading;
     self.watchTitle = self.notifyTitle || self.leadingTitle.length;
     BOOL tintChanged = !(self.accentColor && [self.accentColor isEqual:tint]);
     self.accentColor = tint;
@@ -1438,7 +1463,16 @@ targetIndexPathForMoveOfItemFromOriginalIndexPath:(NSIndexPath *)originalIndexPa
     if (editingChanged && !editing) {
         BOOL restoreTop = self.collectionView.contentOffset.y <= -self.collectionView.adjustedContentInset.top + 0.5;
         [self syncScrollInsets];
-        if (restoreTop && self.watchTitle) [self restoreLargeTitleAtTop];
+        if (restoreTop && self.watchTitle) {
+            [self restoreLargeTitleAtTop];
+        } else if (self.watchTitle) {
+            __weak typeof(self) weak = self;
+            dispatch_async(dispatch_get_main_queue(), ^{ [weak syncLargeTitle:NO]; });
+        }
+    } else if (self.leadingTitle.length && !editing && (leadingChanged || self.collapsed)) {
+        // NSH 任意导航栏属性刷新都可能把 leftBarButtonItems 重置回展开项；下一拍无动画补齐折叠态。
+        __weak typeof(self) weak = self;
+        dispatch_async(dispatch_get_main_queue(), ^{ [weak syncLargeTitle:NO]; });
     }
     NSDiffableDataSourceSnapshot *snapshot = [NSDiffableDataSourceSnapshot new];
     NSMutableDictionary *rows = [NSMutableDictionary dictionary], *groups = [NSMutableDictionary dictionary];

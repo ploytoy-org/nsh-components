@@ -765,7 +765,7 @@ pub struct NativeListOptions {
     refresh: Option<Box<dyn Fn() -> RefreshTask>>,
     collapsed: Option<Signal<bool>>,
     collapse_platforms: Option<Reactive<LargeTitleCollapsePlatforms>>,
-    leading_title: Option<String>,
+    leading_title: Option<Reactive<String>>,
     tint_header: bool,
     exit_edit: Option<std::rc::Rc<dyn Fn()>>,
     collapsible_search: Option<ui::CollapsibleSearchScroll>,
@@ -850,10 +850,10 @@ impl NativeListOptions {
         self
     }
 
-    /// iOS 大标题折叠时收起左侧图文菜单的文字，保留图标和菜单。
-    /// 传入与 HeaderItem::symbol_title 一致的标题，其他平台保持原样。
-    pub fn collapsing_leading_title(mut self, title: impl Into<String>) -> Self {
-        self.leading_title = Some(title.into());
+    /// iOS 大标题折叠时由 UIKit 原生以显式 `animated:YES` 过渡收起左侧图文菜单的文字，保留图标和菜单；
+    /// 传入与 `HeaderItem::symbol_title` 一致的标题（支持静态字符串或响应式信号），其他平台保持原样。
+    pub fn collapsing_leading_title(mut self, title: impl IntoReactive<String>) -> Self {
+        self.leading_title = Some(title.into_reactive());
         self
     }
 

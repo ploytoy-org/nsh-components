@@ -84,7 +84,7 @@ pub(super) struct IosTableOptions {
     pub(super) collapsed: Option<Signal<bool>>,
     pub(super) collapse_enabled: Memo<bool>,
     pub(super) tint_header: bool,
-    pub(super) leading_title: Option<String>,
+    pub(super) leading_title: Option<Reactive<String>>,
     pub(super) item_padding: Option<Reactive<EdgeInsets>>,
     pub(super) card_layout: Option<Reactive<ListCardLayout>>,
     pub(super) collapsible_search: Option<ui::CollapsibleSearchScroll>,
@@ -240,6 +240,11 @@ pub(super) fn table(
                     .as_ref()
                     .is_none_or(|c| c.dismiss_on_outside_tap_signal().get())
             });
+        let leading_title_val = leading_title
+            .as_ref()
+            .filter(|_| collapse_enabled.get())
+            .map(Reactive::get)
+            .filter(|t| !t.is_empty());
         json!({
             "revision": revision.get(),
             "tintHeader": tint_header,
@@ -248,7 +253,7 @@ pub(super) fn table(
             "topClearance": top_clearance,
             "searchFocused": search_focused,
             "dismissKeyboardOnTap": dismiss_keyboard_on_tap_val,
-            "leadingTitle": leading_title,
+            "leadingTitle": leading_title_val,
             "notifyActivation": feedback.0.is_some(),
             "delaysContentTouches": delays.as_ref().map(Reactive::get),
             "refreshable": refreshable && !m.disabled && !m.editing,
