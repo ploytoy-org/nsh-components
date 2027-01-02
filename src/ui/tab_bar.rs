@@ -751,39 +751,10 @@ pub fn TabBar(props: TabBarProps, cx: Scope<TabBarEvent>) -> impl IntoElement {
 
     #[cfg(target_os = "ios")]
     if use_native && supports_native_tab_bar_controller() {
-        let minimize_on_scroll = props.minimize_on_scroll;
-        let search_tab_index = props.search_tab_index;
-        let accessory = props.accessory;
-        let items = props.items;
-        let selected_index = props.selected_index;
-        let hidden = props.hidden;
-        let label_visibility = props.label_visibility;
-        let haptics = props.haptics;
-        return dynamic(move || {
-            let wants_controller = minimize_on_scroll.get()
-                || search_tab_index.get().is_some()
-                || accessory.get().is_some();
-            if wants_controller {
-                ios_controller::render_controller_tab_bar(props.clone(), cx)
-            } else {
-                nsh_core::mobile::tab_bar()
-                    .items(items)
-                    .selected_index(selected_index)
-                    .hidden(hidden)
-                    .label_visibility(label_visibility)
-                    .on_change(move |index: &u32| {
-                        if selected_index.get_untracked() == *index {
-                            return;
-                        }
-                        if haptics.get_untracked() {
-                            crate::haptics::selection();
-                        }
-                        cx.emit(TabBarEvent::Change(*index));
-                    })
-                    .into_element()
-            }
-        })
-        .into_element();
+        // iOS / iPadOS 26+ 始终常驻单一 `NSHCTabBarHost`（UITabBarController），
+        // 开关 `minimize_on_scroll` / `search_tab_index` / `accessory` 时仅原地更新原生属性，
+        // 避免销毁并重建底栏宿主导致图标渲染形态跳变或活跃导航栈被反复重挂。
+        return ios_controller::render_controller_tab_bar(props, cx);
     }
 
     let _minimize_hint = props.minimize_on_scroll;

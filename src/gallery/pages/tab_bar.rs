@@ -606,11 +606,10 @@ pub fn render() -> impl IntoElement {
 
     let bottom = dynamic(move || {
         let is_fallback = fallback_mode.get();
-        let use_minimize = minimize_on_scroll.get();
         let bar = ui::tab_bar()
             .fallback(is_fallback)
             .hidden(hidden)
-            .minimize_on_scroll(use_minimize)
+            .minimize_on_scroll(minimize_on_scroll)
             .search_tab_index(search_tab_idx)
             .search_prominent(search_prominent)
             .accessory(build_accessory)

@@ -430,6 +430,7 @@ API_AVAILABLE(ios(26.0))
 @property(nonatomic,assign) NSInteger lastSearchIndex;
 @property(nonatomic,assign) BOOL lastSearchProminent;
 @property(nonatomic,assign) BOOL lastLabelsHidden;
+@property(nonatomic,assign) uint64_t tabIdSeq;
 @property(nonatomic,assign) BOOL appHidden;
 @property(nonatomic,assign) BOOL navHidden;
 @property(nonatomic,assign) BOOL applyingFromModel;
@@ -800,12 +801,35 @@ API_AVAILABLE(ios(26.0))
 
     if (rebuild) {
         UIViewController *owner = [self hostViewController] ?: self.ownerViewController;
+        // 若当前已托管活跃导航栈（尤其是栈内已推入二级子页），重建底栏项时原地保留该
+        // 占位控制器与活跃 UITab 实例，避免对 UINavigationController 执行父子重挂导致
+        // 交互式右滑返回失去 didShowViewController / on_dismiss 回调。
+        NSHCTabPlaceholderVC *preservedVC = nil;
+        UIViewController *currentSelected = self.tabController.selectedViewController;
+        if ([currentSelected isKindOfClass:NSHCTabPlaceholderVC.class]
+            && ((NSHCTabPlaceholderVC *)currentSelected).hostedNav != nil) {
+            preservedVC = (NSHCTabPlaceholderVC *)currentSelected;
+        } else {
+            for (NSHCTabPlaceholderVC *vc in self.placeholders) {
+                if (vc.hostedNav != nil) {
+                    preservedVC = vc;
+                    break;
+                }
+            }
+        }
+        BOOL canPreserveSelected = (preservedVC != nil)
+            && (selectedIndex >= 0 && selectedIndex < (NSInteger)items.count);
+        if (!canPreserveSelected) {
+            preservedVC = nil;
+        }
         for (NSHCTabPlaceholderVC *vc in self.placeholders) {
+            if (vc == preservedVC) continue;
             if (vc.hostedNav) {
                 UIView *orig = [self.originalNavSuperviews objectForKey:vc.hostedNav];
                 [vc releaseNavigationControllerToOwner:owner originalSuperview:orig];
             }
         }
+
         self.lastItems = items;
         self.lastSearchIndex = searchIndex;
         self.lastSearchProminent = searchProminent;
@@ -813,6 +837,9 @@ API_AVAILABLE(ios(26.0))
         [self.placeholders removeAllObjects];
 
         if (@available(iOS 18.0, *)) {
+            UITab *prevSelectedTab = (canPreserveSelected && currentSelected == preservedVC)
+                ? self.tabController.selectedTab
+                : nil;
             NSMutableArray<UITab *> *tabs = [NSMutableArray arrayWithCapacity:items.count];
             for (NSUInteger i = 0; i < items.count; i++) {
                 NSDictionary *item = items[i];
@@ -821,11 +848,28 @@ API_AVAILABLE(ios(26.0))
                 UIImage *selectedImg = NSHCTabIconImage(item[@"selectedIcon"], 22.0, UIImageSymbolWeightRegular, scale, self.rasterize, self.freeRgba);
                 NSString *badge = [item[@"badge"] isKindOfClass:NSString.class] ? item[@"badge"] : nil;
 
-                NSHCTabPlaceholderVC *vc = [[NSHCTabPlaceholderVC alloc] init];
+                BOOL reusePreserved = canPreserveSelected && ((NSInteger)i == selectedIndex);
+                NSHCTabPlaceholderVC *vc = reusePreserved ? preservedVC : [[NSHCTabPlaceholderVC alloc] init];
                 [self.placeholders addObject:vc];
 
+                BOOL isSearch = ((NSInteger)i == searchIndex);
+                BOOL prevIsSearch = prevSelectedTab != nil && [prevSelectedTab isKindOfClass:UISearchTab.class];
                 UITab *tab = nil;
-                if ((NSInteger)i == searchIndex) {
+                if (reusePreserved && prevSelectedTab != nil && isSearch == prevIsSearch) {
+                    // 原地复用当前选中 UITab，保持其 identifier 与已挂载的 vc/nav 树完全不被打断。
+                    tab = prevSelectedTab;
+                    tab.title = labelsHidden ? @"" : (title.length ? title : tab.title);
+                    tab.image = image;
+                    if (isSearch) {
+                        if (@available(iOS 26.0, *)) {
+                            ((UISearchTab *)tab).automaticallyActivatesSearch = searchProminent;
+                        }
+                    }
+                    if (@available(iOS 26.1, *)) {
+                        tab.selectedImage = selectedImg;
+                    }
+                    tab.badgeValue = badge ? (badge.length ? badge : @"•") : nil;
+                } else if (isSearch) {
                     UISearchTab *searchTab = [[UISearchTab alloc] initWithViewControllerProvider:^UIViewController *(__unused __kindof UITab *t) {
                         return vc;
                     }];
@@ -834,21 +878,28 @@ API_AVAILABLE(ios(26.0))
                     if (@available(iOS 26.0, *)) {
                         searchTab.automaticallyActivatesSearch = searchProminent;
                     }
+                    if (@available(iOS 26.1, *)) {
+                        if (selectedImg) searchTab.selectedImage = selectedImg;
+                    }
+                    if (badge) {
+                        searchTab.badgeValue = badge.length ? badge : @"•";
+                    }
                     tab = searchTab;
                 } else {
-                    NSString *ident = [NSString stringWithFormat:@"tab-%lu", (unsigned long)i];
+                    self.tabIdSeq += 1;
+                    NSString *ident = [NSString stringWithFormat:@"tab-%llu", (unsigned long long)self.tabIdSeq];
                     tab = [[UITab alloc] initWithTitle:(labelsHidden ? @"" : title)
                                                  image:image
                                             identifier:ident
                                 viewControllerProvider:^UIViewController *(__unused __kindof UITab *t) {
                         return vc;
                     }];
-                }
-                if (@available(iOS 26.1, *)) {
-                    if (selectedImg) tab.selectedImage = selectedImg;
-                }
-                if (badge) {
-                    tab.badgeValue = badge.length ? badge : @"•";
+                    if (@available(iOS 26.1, *)) {
+                        if (selectedImg) tab.selectedImage = selectedImg;
+                    }
+                    if (badge) {
+                        tab.badgeValue = badge.length ? badge : @"•";
+                    }
                 }
                 tab.userInfo = @(i);
                 [tabs addObject:tab];
