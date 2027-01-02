@@ -32,6 +32,7 @@ math = ["nsh-base/math"]
 [dependencies]
 nsh-core = "0.12.0"
 nsh-base = { version = "0.12.0", default-features = false }
+serde_json = "1"
 tokio = { version = "1", default-features = false, features = ["sync"] }
 # crates.io 的 nsh-ui 0.2.x 仍依赖 NSH 0.11，固定兼容 0.12 的官方源码。
 nsh-ui = { version = "0.3.0", git = "https://github.com/native-shell/nsh-ui", rev = "6f92c7bf5582f8a14d6c9b4dbf6ef8d1f37c9c44" }
@@ -61,9 +62,6 @@ tempfile = { version = "3", default-features = false }
 [dev-dependencies]
 nsh-engine = { version = "0.12.0", default-features = false }
 nsh-testing = { version = "0.12.0", default-features = false }
-
-[target.'cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))'.dependencies]
-serde_json = "1"
 
 [target.'cfg(target_os = "ios")'.dependencies.objc2-core-foundation]
 version = "0.3"
