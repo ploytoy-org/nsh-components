@@ -16,11 +16,12 @@ pub fn render() -> impl IntoElement {
     let count = signal(0u32);
     let disabled = signal(false);
     let use_compose = signal(true);
+    let glass_prominent = signal(false);
     let show_overlay = signal(true);
 
     let toggle_controls = section_desc(
         "悬浮主操作按钮（FAB）",
-        "iOS 26+ 自动呈现 ProminentGlass 液态玻璃圆钮，iOS 15~18 回退主题色实心圆钮并叠加安全区，Android / 桌面端渲染主题主色圆形按钮配白色矢量图标。",
+        "iOS 26+ 默认呈现透明 Glass 液态玻璃圆钮（可选 ProminentGlass 强调态），iOS 15~18 回退主题色实心圆钮并叠加安全区，Android / 桌面端渲染主题主色圆形按钮配白色矢量图标。",
     )
     .child(
         ui::card_content()
@@ -40,6 +41,21 @@ pub fn render() -> impl IntoElement {
                                 }
                             })),
                     )
+                    .when(ui::ios_glass_available(), |r| {
+                        r.child(
+                            ui::button()
+                                .size(ui::Size::Sm)
+                                .variant(ui::ButtonVariant::Outline)
+                                .on_press(move |_: &_| glass_prominent.update(|v| *v = !*v))
+                                .child(text(move || {
+                                    if glass_prominent.get() {
+                                        "玻璃样式：强调 Prominent"
+                                    } else {
+                                        "玻璃样式：透明 Glass"
+                                    }
+                                })),
+                        )
+                    })
                     .child(
                         ui::button()
                             .size(ui::Size::Sm)
@@ -135,6 +151,7 @@ pub fn render() -> impl IntoElement {
             };
             ui::floating_action_button(icon, "新建笔记", move || count.update(|n| *n += 1))
                 .symbol(symbol)
+                .glass_prominent(glass_prominent.get())
                 .above_tab_bar(false)
                 .disabled(disabled.get())
                 .into_element()

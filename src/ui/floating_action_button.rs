@@ -1,5 +1,5 @@
 //! 移动端悬浮主操作按钮（FAB）：
-//! - iOS 26+：自动使用系统原生 `ProminentGlass` 液态玻璃圆形按钮，避让悬浮胶囊 `UITabBar`；
+//! - iOS 26+：默认使用系统原生透明 `Glass` 液态玻璃圆形按钮（与顶栏按钮及悬浮胶囊 `UITabBar` 视觉一体，可通过 [`FloatingActionButton::glass_prominent`] 切换为强调态 `ProminentGlass`）；
 //! - iOS 15~18：自动回退为系统原生 `Filled` 主题色圆形按钮并叠加底部安全区；
 //! - Android / 桌面端 / Web：渲染主题主色圆形按钮并内置白色矢量图标（避免 `system_button` 在 Android 忽略 SF Symbol 导致无图标）。
 
@@ -34,6 +34,7 @@ pub struct FloatingActionButton {
     icon_size: Points,
     right: Points,
     above_tab_bar: bool,
+    glass_prominent: bool,
     disabled: bool,
     positioned: bool,
     safe_area_edges: Reactive<SafeAreaEdges>,
@@ -54,6 +55,7 @@ pub fn floating_action_button(
         icon_size: px(22.),
         right: px(20.),
         above_tab_bar: true,
+        glass_prominent: false,
         disabled: false,
         positioned: true,
         safe_area_edges: Reactive::Static(SafeAreaEdges::RIGHT.with_bottom(true)),
@@ -87,10 +89,16 @@ impl FloatingActionButton {
     }
 
     /// 指示页面底部是否存在常驻 `TabBar`（默认 `true`）。
-    /// - `true`：iOS 26+ 距底 `108pt`；iOS 15~18 距底 `65pt + safe_area`；Android / 桌面端位于内容区底部上方 `18pt`；
+    /// - `true`：iOS 26+ 距底 `74pt + 窗口底部安全区`（竖屏 `108pt` / 横屏 `95pt`）；iOS 15~18 距底 `65pt + safe_area`；Android / 桌面端位于内容区底部上方 `18pt`；
     /// - `false`：各端统一距底 `18pt + safe_area`。
     pub fn above_tab_bar(mut self, above_tab_bar: bool) -> Self {
         self.above_tab_bar = above_tab_bar;
+        self
+    }
+
+    /// iOS 26+ 是否使用强调底色液态玻璃（`ProminentGlass`）；默认 `false`，使用透明液态玻璃圆钮（`Glass`）配主题色图标。
+    pub fn glass_prominent(mut self, prominent: bool) -> Self {
+        self.glass_prominent = prominent;
         self
     }
 
@@ -128,6 +136,7 @@ struct PositionedFabHostProps {
     right: Prop<Points>,
     bottom: Prop<Points>,
     add_bottom_safe_area: Prop<bool>,
+    use_window_bottom_safe_area: Prop<bool>,
     edges: Prop<SafeAreaEdges>,
     children: Prop<Children>,
 }
@@ -137,6 +146,7 @@ fn PositionedFabHost(props: PositionedFabHostProps, cx: Scope<NoEvent>) -> impl 
     let right = props.right;
     let bottom = props.bottom;
     let add_bottom = props.add_bottom_safe_area;
+    let use_window_bottom = props.use_window_bottom_safe_area;
     let edges = props.edges;
     view()
         .absolute()
@@ -149,7 +159,12 @@ fn PositionedFabHost(props: PositionedFabHostProps, cx: Scope<NoEvent>) -> impl 
             extra + right.get()
         })
         .bottom(move || {
-            let extra = if add_bottom.get() && edges.get().bottom {
+            let extra = if !edges.get().bottom {
+                px(0.)
+            } else if use_window_bottom.get() {
+                // 使用窗口级底部安全区（竖屏 34pt / 横屏 21pt），避免受 UITabBarController 折叠态安全区波动影响。
+                nsh_core::element::safe_area().bottom
+            } else if add_bottom.get() {
                 cx.insets().bottom
             } else {
                 px(0.)
@@ -168,8 +183,10 @@ impl IntoElement for FloatingActionButton {
         let button: AnyElement = if cfg!(target_os = "ios") {
             let style = if legacy_ios {
                 SystemButtonStyle::Filled
-            } else {
+            } else if self.glass_prominent {
                 SystemButtonStyle::ProminentGlass
+            } else {
+                SystemButtonStyle::Glass
             };
             let press = on_press.clone();
             ui::system_button_with_size(
@@ -214,21 +231,23 @@ impl IntoElement for FloatingActionButton {
             return button;
         }
 
-        let (bottom, add_safe_area) = if !self.above_tab_bar {
-            (18., true)
+        let (bottom, add_safe_area, use_window_bottom) = if !self.above_tab_bar {
+            (18., true, false)
         } else if legacy_ios {
             // 传统 UITabBar 高 49pt，按钮下方留 16pt，另加底部安全区。
-            (49. + 16., true)
+            (49. + 16., true, false)
         } else if cfg!(target_os = "ios") {
-            (108., false)
+            // iOS 26+ 悬浮胶囊底栏上方留白，叠加窗口级底部安全区（竖屏 108pt / 横屏 95pt）。
+            (74., false, true)
         } else {
-            (18., false)
+            (18., false, false)
         };
 
         positioned_fab_host()
             .right(self.right)
             .bottom(px(bottom))
             .add_bottom_safe_area(add_safe_area)
+            .use_window_bottom_safe_area(use_window_bottom)
             .edges(self.safe_area_edges)
             .child(button)
             .into_element()
