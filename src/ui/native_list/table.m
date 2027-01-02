@@ -1147,8 +1147,14 @@ targetIndexPathForMoveOfItemFromOriginalIndexPath:(NSIndexPath *)originalIndexPa
     if (self.collapsed == (config.title.length == 0)) return;
     config.title = self.collapsed ? nil : self.leadingTitle;
     config.imagePadding = self.collapsed ? 0 : 4;
-    CGFloat padding = self.collapsed ? 4 : 12;
-    config.contentInsets = NSDirectionalEdgeInsetsMake(7, padding, 7, padding);
+    // 保持 leading 内边距与展开态完全一致，避免 iOS 18 折叠/展开过渡期间图标发生水平位移。
+    NSDirectionalEdgeInsets insets = config.contentInsets;
+    config.contentInsets = NSDirectionalEdgeInsetsMake(
+        insets.top,
+        insets.leading,
+        insets.bottom,
+        self.collapsed ? 4 : insets.leading
+    );
     button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
     button.clipsToBounds = YES;
     [self.fadingTitle removeFromSuperview];
