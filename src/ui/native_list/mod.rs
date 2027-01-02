@@ -619,10 +619,10 @@ type RefreshTask = std::pin::Pin<Box<dyn Future<Output = ()>>>;
 /// 卡片网格的高度对齐模式（仅在 `ListModel.cards == true` 时生效）。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ListCardHeight {
-    /// 同一行内的卡片自动等高（默认）。
-    #[default]
+    /// 同一行内的卡片自动等高。
     EqualRow,
-    /// 列表内所有卡片统一高度（取最高卡片高度）。
+    /// 列表内所有卡片统一高度（取最高卡片高度，默认）。
+    #[default]
     Uniform,
     /// 每张卡片按各自内容高度自适应。
     Intrinsic,
@@ -637,7 +637,7 @@ pub struct ListCardLayout {
     pub max_columns: usize,
     /// 卡片之间的水平与垂直间距（默认 `12pt`）。
     pub spacing: Points,
-    /// 卡片高度对齐模式（默认 `ListCardHeight::EqualRow`，同一行等高）。
+    /// 卡片高度对齐模式（默认 `ListCardHeight::Uniform`，全部等高）。
     pub height: ListCardHeight,
 }
 
@@ -647,7 +647,7 @@ impl Default for ListCardLayout {
             min_width: px(164.),
             max_columns: 4,
             spacing: px(12.),
-            height: ListCardHeight::EqualRow,
+            height: ListCardHeight::Uniform,
         }
     }
 }
@@ -1109,7 +1109,7 @@ pub fn native_list_with_options(
     let basic_reorder = reorder::BasicReorder::new(scroll_ref);
     let collapsible_make = collapsible_search.clone();
     let dismiss_keyboard_make = dismiss_keyboard_on_tap.clone();
-    let make_list = move || {
+    let make_list = move |initial_scrolled: bool| {
         let android = nsh_core::element::os() == nsh_core::platform::Os::Android;
         let ios = nsh_core::element::os() == nsh_core::platform::Os::Ios;
         let dismiss_opt = dismiss_keyboard_make.clone();
@@ -1130,7 +1130,9 @@ pub fn native_list_with_options(
                     KeyboardTaps::Always
                 }
             })
-            .when(navigation_page, ui::follow_sheet_header)
+            .when(navigation_page, |s| {
+                ui::follow_sheet_header_initial(s, initial_scrolled)
+            })
             .when(ios && navigation_page, |v| v.child(ios_navigation_inset()))
             .when(android, |v| {
                 let top = signal(if navigation_page {
@@ -1218,7 +1220,7 @@ pub fn native_list_with_options(
             .into_element()
     };
     let Some(refresh) = on_refresh else {
-        let list = make_list();
+        let list = make_list(false);
         let collapsible_scroll = collapsible_search.clone();
         let list = list
             .on_scroll(move |event: &nsh_core::element::ScrollEvent| {
@@ -1240,7 +1242,7 @@ pub fn native_list_with_options(
     let refresh = std::rc::Rc::new(refresh);
     let inner = dynamic(move || {
         let collapsible_scroll = collapsible_search.clone();
-        let list = make_list()
+        let list = make_list(offset.get() > px(0.))
             .content_offset(point(px(0.), offset.get()))
             .on_scroll(move |event: &nsh_core::element::ScrollEvent| {
                 let y = event.offset.y.max(px(0.));

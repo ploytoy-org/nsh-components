@@ -1007,10 +1007,35 @@ fn row(
     let navigation_pulse =
         (!m.editing && r.kind == ListKind::Navigation).then(|| (animated_value(0.), signal(false)));
     let mut button = nsh_base::button()
-        .hover(|v| v.bg(row_hover_bg))
+        .when(edit_selected.is_none(), |b| b.hover(|v| v.bg(row_hover_bg)))
+        .when_some(edit_selected, |b, selected| {
+            b.hover(move |v| {
+                v.bg(move || {
+                    if selected.get() {
+                        edit_background(true)
+                    } else {
+                        row_hover_bg()
+                    }
+                })
+            })
+        })
         .when(
             !(cfg!(target_os = "android") && !m.editing && r.kind == ListKind::Navigation),
-            |b| b.active(|v| v.bg(row_active_bg)),
+            |b| {
+                if let Some(selected) = edit_selected {
+                    b.active(move |v| {
+                        v.bg(move || {
+                            if selected.get() {
+                                theme().card_foreground.opacity(0.24)
+                            } else {
+                                row_active_bg()
+                            }
+                        })
+                    })
+                } else {
+                    b.active(|v| v.bg(row_active_bg))
+                }
+            },
         )
         .focus_visible(|v| v.border_2().border_color(|| theme().ring))
         .on_press(move || {
@@ -1429,8 +1454,30 @@ fn card_item(
         .w_full()
         .when(height_mode != ListCardHeight::Intrinsic, |v| v.h_full())
         .rounded(px(20.))
-        .hover(|v| v.bg(row_hover_bg))
-        .active(|v| v.bg(row_active_bg))
+        .when(edit_selected.is_none(), |b| {
+            b.hover(|v| v.bg(row_hover_bg))
+                .active(|v| v.bg(row_active_bg))
+        })
+        .when_some(edit_selected, |b, selected| {
+            b.hover(move |v| {
+                v.bg(move || {
+                    if selected.get() {
+                        AdaptiveColor::TRANSPARENT
+                    } else {
+                        row_hover_bg()
+                    }
+                })
+            })
+            .active(move |v| {
+                v.bg(move || {
+                    if selected.get() {
+                        AdaptiveColor::TRANSPARENT
+                    } else {
+                        row_active_bg()
+                    }
+                })
+            })
+        })
         .focus_visible(|v| v.border_2().border_color(|| theme().ring))
         .accessibility_label(r.title.clone())
         .on_press(move || {

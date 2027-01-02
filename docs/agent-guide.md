@@ -119,7 +119,7 @@ pub fn App() -> impl IntoElement {
   - `.large_title_collapsed(Signal<bool>)` + `.large_title_collapse_platforms(LargeTitleCollapsePlatforms)`（默认仅 iOS 开启，Android/桌面保持折叠仅图标）。
   - `.collapsible_search(CollapsibleSearchScroll)`：与顶部 `SearchBar` 联动，自动预留顶距、同步滚动折叠与松手半程吸附。
   - `.dismiss_keyboard_on_tap(impl IntoReactive<bool>)`：点击空白区或行时是否收起窗口内软键盘（含兄弟 `SearchBar`，未显式设置时跟随 `collapsible_search`，否则默认 `true`）。
-  - `.card_layout(ListCardLayout)`：`.min_width(px(164.))`、`.max_columns(4)`、`.spacing(px(12.))`、`.height(ListCardHeight::EqualRow | Uniform | Intrinsic)`（默认 `EqualRow` 同行等高）。
+  - `.card_layout(ListCardLayout)`：`.min_width(px(164.))`、`.max_columns(4)`、`.spacing(px(12.))`、`.height(ListCardHeight::Uniform | EqualRow | Intrinsic)`（默认 `Uniform` 全部等高）。
   - `.item_padding(EdgeInsets)`：自定义普通列表行或网格卡片内边距。
   - `.on_refresh(|| async { ... })`：下拉刷新。
   - `.on_exit_edit(|| ...)`：Android 系统返回键优先退出编辑多选。
@@ -152,7 +152,8 @@ pub fn App() -> impl IntoElement {
 ### 3.4 浮层、弹窗、菜单与操作栏
 
 #### `NativeSheet`（`ui::native_sheet`）
-- Props：`.open(bool)`（保持挂载以播关闭动画）、`.on_open_change(|open| ...)`、`.on_cancel(|| ...)`、`.on_detent_change(|d| ...)`、`.detents(Vec<SheetDetent>)`、`.detent(Option<SheetDetent>)`、`.default_detent(...)`、`.largest_undimmed_detent(...)`、`.form(bool)`（iPad `FormSheet`）、`.grabber(bool)`、`.close_button(bool)`（iOS 默认 `true`：iOS 26+ 透明主题色玻璃 `×`、iOS 15~18 主题色「关闭」；Android 默认关闭；页面自行提供右侧按钮时自动让位）、`.close_label(Option<SharedString>)`、`.close_on_swipe(bool)`、`.edge_to_edge(bool)`、`.panel_background(...)`、`.stretch_background(...)`、`.grabber_background(...)`。
+- Props：`.open(bool)`（保持挂载以播关闭动画）、`.on_open_change(|open| ...)`、`.on_cancel(|| ...)`、`.on_detent_change(|d| ...)`、`.detents(Vec<SheetDetent>)`、`.detent(Option<SheetDetent>)`、`.default_detent(...)`、`.largest_undimmed_detent(...)`、`.form(bool)`（iPad `FormSheet`）、`.grabber(bool)`、`.close_button(bool)`（iOS 默认 `true`：iOS 26+ 透明主题色玻璃 `×`、iOS 15~18 主题色「关闭」；Android 默认关闭；页面自行提供右侧按钮时自动让位）、`.close_label(Option<SharedString>)`、`.close_on_swipe(bool)`、`.edge_to_edge(bool)`、`.panel_background(...)`、`.stretch_background(...)`、`.grabber_background(...)`（非 iOS 省略时默认自动跟随内部 `NativeList.navigation_page()` / `ui::follow_sheet_header` 的滚动状态，在 `panel_background` 与 `theme().background` 间平滑切换，并支持 `nav_stack` 多页自动入栈/出栈）。
+- 桌面端/Web 自定义滚动标题栏辅助：`ui::sheet_header_bar(bar, fallback_unscrolled_bg)` 自动在顶部融入面板/画布底色并隐藏底边分隔线，滚动后平滑显现实体背景与底边线；自定义滚动区可配 `ui::follow_sheet_header(scroll)` 同步。
 - 内部导航返回键：`ui::sheet_page_back().on_back(pop)`（Android 预测性返回与二级页先退栈）。
 
 #### `NativeDialog`（`ui::native_dialog` & `ui::show_native_dialog`）

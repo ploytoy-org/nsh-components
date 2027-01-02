@@ -182,10 +182,6 @@ pub(super) fn theme_screens(
         .into_element();
     let menu_screen = when(menu_settings_open, move || {
         let page_title = "菜单弹出方式";
-        let shared_header = super::uses_shared_header();
-        if shared_header {
-            provide_context(ui::SheetHeaderScroll(signal(false)));
-        }
         Header::Inline
             .page()
             .key("theme-menu-defaults")

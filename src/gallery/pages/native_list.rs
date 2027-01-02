@@ -1,4 +1,4 @@
-use crate::gallery::{desktop_nav_header, page_bg, safe_horizontal};
+use crate::gallery::{gallery_nav_header, page_bg, safe_horizontal};
 use crate::theme::theme;
 use crate::ui::{self, ListAction, ListModel, ListRow as Row, ListSection as Section};
 use nsh_core::{
@@ -657,7 +657,7 @@ pub(in crate::gallery) fn screens(root: nsh_core::element::NavPage) -> Vec<AnyEl
                 .title(title)
                 .on_dismiss(close)
                 .child(ui::sheet_page_back().on_back(close))
-                .header(desktop_nav_header(title, Some(close), None))
+                .header(gallery_nav_header(title, Some(close), None))
                 .child(crate::gallery::detail_scroll(
                     format!("列表行详情 · {name}"),
                     crate::gallery::section(&name).child(
@@ -680,7 +680,7 @@ pub(in crate::gallery) fn screens(root: nsh_core::element::NavPage) -> Vec<AnyEl
                 .title(note_title.clone())
                 .on_dismiss(close_large_note)
                 .child(ui::sheet_page_back().on_back(close_large_note))
-                .header(desktop_nav_header(
+                .header(gallery_nav_header(
                     note_title.clone(),
                     Some(close_large_note),
                     None,
@@ -929,7 +929,7 @@ fn cards_demo_page(
                         ),
                 ),
         )
-        .header(desktop_nav_header(
+        .header(gallery_nav_header(
             "卡片网格",
             Some(close),
             Some(
@@ -1038,16 +1038,16 @@ fn cards_demo_page(
                                                             "高度对齐",
                                                             [
                                                                 (
-                                                                    "h:row",
-                                                                    "同行等高",
-                                                                    cfg.height
-                                                                        == ui::ListCardHeight::EqualRow,
-                                                                ),
-                                                                (
                                                                     "h:all",
                                                                     "全部等高",
                                                                     cfg.height
                                                                         == ui::ListCardHeight::Uniform,
+                                                                ),
+                                                                (
+                                                                    "h:row",
+                                                                    "同行等高",
+                                                                    cfg.height
+                                                                        == ui::ListCardHeight::EqualRow,
                                                                 ),
                                                                 (
                                                                     "h:auto",
@@ -1301,7 +1301,7 @@ fn large_title_demo_page(
                     ),
             )
         })
-        .header(desktop_nav_header(
+        .header(gallery_nav_header(
             workspace.get_untracked(),
             Some(close),
             None,
@@ -1464,7 +1464,7 @@ fn reorder_demo_page(
         .header_background_on_scroll(true)
         .on_dismiss(close)
         .child(ui::sheet_page_back().on_back(close))
-        .header(desktop_nav_header("歌单排序", Some(close), None))
+        .header(gallery_nav_header("歌单排序", Some(close), None))
         .child(
             view()
                 .flex_1()

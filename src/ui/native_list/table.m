@@ -674,7 +674,7 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
                 CGFloat minW = cfg[@"minWidth"] ? MAX(1.0, [cfg[@"minWidth"] doubleValue]) : 164.0;
                 NSInteger maxCols = cfg[@"maxColumns"] ? MAX(1, [cfg[@"maxColumns"] integerValue]) : 4;
                 CGFloat spacing = cfg[@"spacing"] ? MAX(0.0, [cfg[@"spacing"] doubleValue]) : 12.0;
-                NSString *heightMode = [cfg[@"height"] isKindOfClass:NSString.class] ? cfg[@"height"] : @"equalRow";
+                NSString *heightMode = [cfg[@"height"] isKindOfClass:NSString.class] ? cfg[@"height"] : @"uniform";
 
                 CGFloat width = environment.container.effectiveContentSize.width;
                 CGFloat avail = MAX(1.0, width - 32.0 + spacing);

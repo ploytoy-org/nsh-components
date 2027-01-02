@@ -346,30 +346,16 @@ pub(super) fn uses_shared_header() -> bool {
     os.is_desktop() || os == Os::Web
 }
 
-fn gallery_header_bg(scrolled: bool) -> Hsla {
-    if scrolled {
-        color(theme().background)
-    } else {
-        page_bg()
-    }
-}
-
-// 普通窗口与分区面板共用滚动配色。自带背景的 Stack Sheet 仍直接使用固定标题栏。
+// 桌面与 Web 统一走滚动配色与底线显隐过渡；普通窗口、二级子页与 NativeSheet 共用一套行为。
 pub(super) fn gallery_nav_header(
     title: impl Into<SharedString>,
     on_back: Option<impl Fn() + 'static>,
     trailing: Option<AnyElement>,
-) -> View {
-    let bar = desktop_nav_header(title, on_back, trailing);
-    if uses_shared_header()
-        && let Some(ui::SheetHeaderScroll(scrolled)) = use_context()
-    {
-        return ui::sheet_header_transition(bar.bg(move || gallery_header_bg(scrolled.get())));
-    }
-    bar
+) -> AnyElement {
+    ui::sheet_header_bar(desktop_nav_header(title, on_back, trailing), page_bg)
 }
 
-pub(super) fn desktop_nav_header(
+fn desktop_nav_header(
     title: impl Into<SharedString>,
     on_back: Option<impl Fn() + 'static>,
     trailing: Option<AnyElement>,
@@ -379,10 +365,7 @@ pub(super) fn desktop_nav_header(
         .items_center()
         .justify_between()
         .px_3()
-        .py_2()
-        .border_b_1()
-        .border_color(|| theme().border)
-        .bg(|| theme().background);
+        .py_2();
 
     let mut left = view().flex_row().items_center().gap_2();
     if let Some(back) = on_back {
@@ -424,7 +407,6 @@ fn navigation_list(
 // 同一目录下的列表与详情必须同属一个导航栈，避免在 iOS 叠加两套系统导航栏。
 fn example_pages(
     active: Signal<Option<String>>,
-    shared_scroll: Option<Signal<bool>>,
     close: impl Fn() + Copy + 'static,
 ) -> impl IntoElement {
     when(
@@ -437,12 +419,6 @@ fn example_pages(
             } else {
                 Header::Inline
             };
-            if let Some(scrolled) = shared_scroll {
-                provide_sheet_scroll(scrolled);
-            } else if uses_shared_header() {
-                // 普通导航栈的详情页独立记录滚动状态，返回时沿用目录原来的颜色。
-                provide_context(ui::SheetHeaderScroll(signal(header == Header::Fixed)));
-            }
             let header_hidden = signal(false);
             let status_bar_hidden = signal(false);
             let is_tab_bar = key == "tab-bar";
@@ -481,6 +457,7 @@ fn example_pages(
                 .header_visible(move || !uses_shared_header() || !header_hidden.get())
                 .on_dismiss(close)
                 .child(ui::sheet_page_back().on_back(close))
+                .when(header == Header::Fixed, |p| p.child(ui::pin_sheet_header()))
                 .header(gallery_nav_header(title, Some(close), None));
             if key == "native-list" {
                 pages::native_list::screens(screen)
@@ -491,14 +468,7 @@ fn example_pages(
     )
 }
 
-fn provide_sheet_scroll(scrolled: Signal<bool>) {
-    if nsh_core::element::os() != Os::Ios {
-        provide_context(ui::SheetHeaderScroll(scrolled));
-    }
-}
-
 fn component_examples_stack(
-    detail_scrolled: Signal<bool>,
     opened_example: Signal<Option<String>>,
     on_close_sheet: Option<std::rc::Rc<dyn Fn()>>,
 ) -> AnyElement {
@@ -507,8 +477,6 @@ fn component_examples_stack(
     let on_catalog_action = move |id: &str, action: ListAction| {
         if action == ListAction::Open && catalog::find_title(id).is_some() {
             catalog_model.update(|m| m.opened = Some(id.to_owned()));
-            // 自管布局的示例使用常驻不透明导航栏，其余详情从顶部开始。
-            detail_scrolled.set(is_fill_page(id));
             opened_example.set(Some(id.to_owned()));
         }
     };
@@ -543,11 +511,7 @@ fn component_examples_stack(
     nsh_base::nav_stack()
         .flex_1()
         .child(list_page)
-        .child(example_pages(
-            opened_example,
-            Some(detail_scrolled),
-            close_example,
-        ))
+        .child(example_pages(opened_example, close_example))
         .into_element()
 }
 
@@ -556,15 +520,15 @@ fn debug_panel_stack(
     in_sheet: bool,
     on_close_panel: Option<std::rc::Rc<dyn Fn()>>,
 ) -> AnyElement {
-    let shared_header = uses_shared_header();
+    if uses_shared_header() && use_context::<ui::SheetHeaderScroll>().is_none() {
+        provide_context(ui::SheetHeaderScroll::with_unscrolled_bg(false, page_bg));
+    }
     let home_title = format!("nsh-comp - {}", env!("CARGO_PKG_VERSION"));
     let open_sections_in_sheet = signal(false);
     let home_model = signal(build_debug_home_model(false, in_sheet));
     let active_section = signal(None::<String>);
     let sheet_section = signal(None::<String>);
     let sheet_example = signal(None::<String>);
-    let section_scrolled = signal(false);
-    let detail_scrolled = signal(false);
     let panel_sheet_open = signal(false);
 
     // 「组件示例」页自身的目录与选中的三级组件页
@@ -599,7 +563,6 @@ fn debug_panel_stack(
         }
         (key @ ("component-examples" | "components" | "about" | "theme"), ListAction::Open) => {
             if open_sections_in_sheet.get_untracked() {
-                section_scrolled.set(false);
                 sheet_example.set(None);
                 sheet_section.set(Some(key.to_owned()));
             } else {
@@ -622,43 +585,37 @@ fn debug_panel_stack(
     } else {
         Header::Large
     };
-    // 把首页的滚动状态限定在本页，避免嵌套面板的详情组件继承外层信号。
-    let root_page = when(true, move || {
-        if shared_header {
-            provide_context(ui::SheetHeaderScroll(signal(false)));
-        }
-        home_header
-            .page()
-            .key(if in_sheet { "sheet-home" } else { "home" })
-            .title(home_title.clone())
-            .header(gallery_nav_header(
-                home_title.clone(),
-                None::<fn()>,
-                if let Some(close) = on_close_panel.clone() {
-                    Some(
-                        ui::button()
-                            .variant(ui::ButtonVariant::Ghost)
-                            .size(ui::Size::Sm)
-                            .on_press(move |_: &_| close())
-                            .child("关闭")
-                            .into_element(),
-                    )
-                } else {
-                    Some(
-                        ui::badge()
-                            .variant(ui::BadgeVariant::Secondary)
-                            .child(format!("{} 项", CATALOG.len()))
-                            .into_element(),
-                    )
-                },
-            ))
-            .child(
-                view()
-                    .flex_1()
-                    .bg(page_bg)
-                    .child(navigation_list(home_model, on_home_action)),
-            )
-    });
+    let root_page = home_header
+        .page()
+        .key(if in_sheet { "sheet-home" } else { "home" })
+        .title(home_title.clone())
+        .header(gallery_nav_header(
+            home_title.clone(),
+            None::<fn()>,
+            if let Some(close) = on_close_panel.clone() {
+                Some(
+                    ui::button()
+                        .variant(ui::ButtonVariant::Ghost)
+                        .size(ui::Size::Sm)
+                        .on_press(move |_: &_| close())
+                        .child("关闭")
+                        .into_element(),
+                )
+            } else {
+                Some(
+                    ui::badge()
+                        .variant(ui::BadgeVariant::Secondary)
+                        .child(format!("{} 项", CATALOG.len()))
+                        .into_element(),
+                )
+            },
+        ))
+        .child(
+            view()
+                .flex_1()
+                .bg(page_bg)
+                .child(navigation_list(home_model, on_home_action)),
+        );
 
     let section_title = |key: &str| match key {
         "component-examples" => "组件示例",
@@ -692,9 +649,6 @@ fn debug_panel_stack(
                 .child(when(
                     move || active_section.get().is_some(),
                     move || {
-                        if shared_header {
-                            provide_context(ui::SheetHeaderScroll(signal(false)));
-                        }
                         let key = active_section.get_untracked().unwrap_or_default();
                         let title = section_title(&key);
                         let header = if key == "component-examples" {
@@ -716,26 +670,13 @@ fn debug_panel_stack(
                         }
                     },
                 ))
-                .child(example_pages(active_example, None, close_example)),
+                .child(example_pages(active_example, close_example)),
         )
         // 保留 Sheet 外壳，内容在每次打开时按当次分区创建，退出动画期间沿用原页面。
         .child(
             ui::native_sheet()
                 .edge_to_edge(nsh_core::element::os() == nsh_core::platform::Os::Android)
                 .panel_background(|| Some(page_bg()))
-                .grabber_background(move || {
-                    let scrolled = if sheet_example.with(Option::is_some) {
-                        detail_scrolled.get()
-                    } else {
-                        section_scrolled.get()
-                    };
-                    if uses_shared_header() {
-                        Some(gallery_header_bg(scrolled))
-                    } else {
-                        (nsh_core::element::os() == Os::Android && scrolled)
-                            .then(|| color(theme().background))
-                    }
-                })
                 .open(move || sheet_section.get().is_some())
                 .default_detent(SheetDetent::Fraction(Percentage(0.85)))
                 .detents(move || {
@@ -760,9 +701,8 @@ fn debug_panel_stack(
                     let title = section_title(&key);
                     let dismiss = move || sheet_section.set(None);
                     let close_rc: std::rc::Rc<dyn Fn()> = std::rc::Rc::new(dismiss);
-                    provide_sheet_scroll(section_scrolled);
                     if key == "component-examples" {
-                        component_examples_stack(detail_scrolled, sheet_example, Some(close_rc))
+                        component_examples_stack(sheet_example, Some(close_rc))
                     } else {
                         let root = Header::Inline
                             .page()

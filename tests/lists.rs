@@ -1064,9 +1064,9 @@ mod gallery_test {
                         .child(
                             nsh_components::ui::button()
                                 .on_press(move |_: &_| {
-                                    layout.update(|c| c.height = ListCardHeight::Uniform)
+                                    layout.update(|c| c.height = ListCardHeight::EqualRow)
                                 })
-                                .child("全部等高"),
+                                .child("同行等高"),
                         )
                         .child(
                             nsh_components::ui::button()
@@ -1102,7 +1102,18 @@ mod gallery_test {
                 .size
                 .height
         };
-        // 默认 EqualRow：第一行两张卡片严格等高，且高于第二行短卡
+        // 默认 Uniform：第二行短卡与第一行长卡统一高度
+        app.wait(std::time::Duration::from_millis(50)).unwrap();
+        let h_a_u = card_height(&app, "第一行超长标题卡片示例内容折行测试");
+        let h_c_u = card_height(&app, "二行左");
+        assert!(
+            (h_a_u.0 - h_c_u.0).abs() <= 2.0,
+            "默认 Uniform 模式所有卡片应统一高度: a={h_a_u:?} c={h_c_u:?}"
+        );
+
+        // 切至 EqualRow：第一行两张卡片严格等高，且高于第二行短卡
+        app.press("text:同行等高").unwrap();
+        app.wait(std::time::Duration::from_millis(50)).unwrap();
         let h_a = card_height(&app, "第一行超长标题卡片示例内容折行测试");
         let h_b = card_height(&app, "短卡");
         let h_c = card_height(&app, "二行左");
@@ -1113,16 +1124,6 @@ mod gallery_test {
         assert!(
             h_a.0 > h_c.0 + 4.0,
             "EqualRow 不应把第二行也拉高: a={h_a:?} c={h_c:?}"
-        );
-
-        // 切至 Uniform：第二行短卡与第一行长卡等高
-        app.press("text:全部等高").unwrap();
-        app.wait(std::time::Duration::from_millis(50)).unwrap();
-        let h_a_u = card_height(&app, "第一行超长标题卡片示例内容折行测试");
-        let h_c_u = card_height(&app, "二行左");
-        assert!(
-            (h_a_u.0 - h_c_u.0).abs() <= 2.0,
-            "Uniform 模式所有卡片应统一高度: a={h_a_u:?} c={h_c_u:?}"
         );
 
         // 切至 Intrinsic：第一行两张卡片按各自内容高度排版
@@ -1752,4 +1753,89 @@ fn reorder_model_validates_constraints_and_moves_rows() {
             to: 1,
         }
     ));
+}
+
+#[test]
+fn desktop_edit_mode_selected_row_keeps_selection_color_on_hover() {
+    use nsh_core::{MountItem, platform::ColorScheme, prelude::*};
+    use nsh_engine::EngineConfig;
+    use nsh_testing::Headless;
+    use std::{
+        collections::HashMap,
+        sync::{Arc, Mutex},
+    };
+
+    #[component]
+    fn EditHoverList() -> impl IntoElement {
+        let mut init = ListModel {
+            editing: true,
+            ..ListModel::default()
+        }
+        .section(
+            ListSection::new("s", "文件")
+                .row(ListRow::new("a", "已选文件"))
+                .row(ListRow::new("b", "未选文件")),
+        );
+        init.selected.insert("a".into());
+        let model = signal(init);
+        view()
+            .flex_1()
+            .child(native_list(model, true, move |id, a| {
+                if let ListAction::Select(on) = a {
+                    model.update(|m| {
+                        if on {
+                            m.selected.insert(id.into());
+                        } else {
+                            m.selected.remove(id);
+                        }
+                    });
+                }
+            }))
+    }
+
+    let mut cfg = EngineConfig::new(nsh_testing::windowed_root::<EditHoverList>());
+    cfg.environment.os = nsh_core::platform::Os::MacOs;
+    cfg.environment.idiom = nsh_core::platform::Idiom::Desktop;
+    cfg.environment.color_scheme = ColorScheme::Light;
+    cfg.viewport = nsh_core::Size::new(px(400.), px(500.));
+    let mut app = Headless::start(cfg).unwrap();
+    let fills = Arc::new(Mutex::new(HashMap::new()));
+    let observed = fills.clone();
+    app.observe(move |_, batch| {
+        for item in &batch.items {
+            if let MountItem::ViewStyle { id, style } = item {
+                observed
+                    .lock()
+                    .unwrap()
+                    .insert(*id, style.background_color.0);
+            }
+        }
+    });
+    app.first_render().unwrap();
+
+    let sel_id = app
+        .screen()
+        .press_target("label:已选文件")
+        .unwrap()
+        .unwrap();
+    let unsel_id = app
+        .screen()
+        .press_target("label:未选文件")
+        .unwrap()
+        .unwrap();
+    let sel_before = fills.lock().unwrap().get(&sel_id).copied().unwrap_or(0);
+    let unsel_before = fills.lock().unwrap().get(&unsel_id).copied().unwrap_or(0);
+    assert_ne!(sel_before, 0, "已选行应有选中底色");
+    assert_eq!(unsel_before, 0, "未选行初始底色应透明");
+
+    // 悬停已选行时保持选中底色不变，不切为淡蓝 accent 悬停色。
+    app.hover("label:已选文件").unwrap();
+    let sel_hovered = fills.lock().unwrap().get(&sel_id).copied().unwrap_or(0);
+    assert_eq!(sel_hovered, sel_before, "已选行悬停时不应被 hover 色覆盖");
+
+    // 悬停未选行时仍应正常显示 hover 高亮色。
+    app.hover("label:未选文件").unwrap();
+    let unsel_hovered = fills.lock().unwrap().get(&unsel_id).copied().unwrap_or(0);
+    assert_ne!(unsel_hovered, 0, "未选行悬停时仍应有 hover 色");
+    assert_ne!(unsel_hovered, sel_before);
 }

@@ -7,7 +7,10 @@ use nsh_core::{
     prelude::*,
 };
 
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 #[cfg(target_os = "ios")]
 pub(crate) fn register_ios(components: &nsh_platform_ios::Components) {
@@ -169,7 +172,8 @@ pub struct NativeSheetProps {
     pub panel_background: Prop<Option<Hsla>>,
     /// Android 和桌面面板上拉回弹时底边延展的颜色。省略时跟随面板背景。
     pub stretch_background: Prop<Option<Hsla>>,
-    /// 通用面板顶部抓手区域的背景色。省略时透出面板底色，iOS 原生 Sheet 忽略此项。
+    /// 通用面板顶部抓手区域的背景色。
+    /// 省略时默认自动跟随面板滚动状态：顶部与 `panel_background` 一致，内容滚动后平滑过渡至 `theme().background`；iOS 原生 Sheet 忽略此项。
     pub grabber_background: Prop<Option<Hsla>>,
     /// 无障碍名称。
     pub accessibility_label: Prop<Option<SharedString>>,
@@ -189,9 +193,98 @@ pub enum NativeSheetEvent {
     DetentChange(SheetDetent),
 }
 
-// 仅页面的主滚动区向标题栏和可选的面板抓手报告状态，内嵌列表和菜单不参与。
-#[derive(Clone, Copy)]
-pub(crate) struct SheetHeaderScroll(pub Signal<bool>);
+type ScrollStack = Rc<RefCell<Vec<(u64, Signal<bool>)>>>;
+
+/// 跨页面/Sheet 标题栏与抓手滚动状态协调器（非 iOS 平台使用）。
+///
+/// 支持 `nav_stack` 多页自动入栈/出栈：新推入页面挂载主滚动区时自动接管顶部状态，
+/// 返回卸载时自动恢复上一页的实际滚动状态；`NativeSheet` 会默认自动提供并驱动抓手背景色。
+#[derive(Clone)]
+pub(crate) struct SheetHeaderScroll {
+    active: Signal<bool>,
+    attached: Signal<bool>,
+    stack: ScrollStack,
+    next_id: Rc<Cell<u64>>,
+    unscrolled_bg: Option<Rc<dyn Fn() -> Hsla>>,
+}
+
+impl SheetHeaderScroll {
+    pub(crate) fn with_unscrolled_bg(
+        initial: bool,
+        unscrolled_bg: impl Fn() -> Hsla + 'static,
+    ) -> Self {
+        Self {
+            active: signal(initial),
+            attached: signal(false),
+            stack: Rc::new(RefCell::new(Vec::new())),
+            next_id: Rc::new(Cell::new(1)),
+            unscrolled_bg: Some(Rc::new(unscrolled_bg)),
+        }
+    }
+
+    pub(crate) fn is_scrolled(&self) -> bool {
+        self.active.get()
+    }
+
+    pub(crate) fn has_entries(&self) -> bool {
+        self.attached.get()
+    }
+
+    fn sync_active(&self) {
+        let stack = self.stack.borrow();
+        let top = stack
+            .last()
+            .map(|(_, state)| state.get_untracked())
+            .unwrap_or(false);
+        self.attached.try_set(!stack.is_empty());
+        self.active.try_set(top);
+    }
+
+    pub(crate) fn push_scoped(&self, initial: bool) -> u64 {
+        let id = self.next_id.get();
+        self.next_id.set(id.wrapping_add(1));
+        let state = signal(initial);
+        self.stack.borrow_mut().push((id, state));
+        self.sync_active();
+        let this = self.clone();
+        nsh_core::element::cleanup(move || {
+            this.stack
+                .borrow_mut()
+                .retain(|(entry_id, _)| *entry_id != id);
+            this.sync_active();
+        });
+        id
+    }
+
+    pub(crate) fn set_entry(&self, id: u64, scrolled: bool) {
+        let stack = self.stack.borrow();
+        if let Some((_, state)) = stack.iter().find(|(entry_id, _)| *entry_id == id) {
+            state.try_set(scrolled);
+        }
+        if stack.last().is_some_and(|(entry_id, _)| *entry_id == id) {
+            self.active.try_set(scrolled);
+        }
+    }
+
+    pub(crate) fn header_bg(&self, fallback_unscrolled: impl FnOnce() -> Hsla) -> Hsla {
+        if self.is_scrolled() {
+            nsh_core::element::color(crate::theme::theme().background)
+        } else {
+            self.unscrolled_bg
+                .as_ref()
+                .map_or_else(fallback_unscrolled, |bg| bg())
+        }
+    }
+
+    pub(crate) fn header_border_color(&self) -> Hsla {
+        let border = nsh_core::element::color(crate::theme::theme().border);
+        if self.is_scrolled() {
+            border
+        } else {
+            border.opacity(0.)
+        }
+    }
+}
 
 // 抓手与桌面、Web 标题栏使用同一条曲线，与 Android 导航栏的过渡时长一致。
 pub(crate) fn sheet_header_transition(bar: View) -> View {
@@ -200,14 +293,94 @@ pub(crate) fn sheet_header_transition(bar: View) -> View {
         .ease_bezier(0.42, 0., 0.58, 1.)
 }
 
-pub(crate) fn follow_sheet_header(scroll: Scroll) -> Scroll {
-    let Some(SheetHeaderScroll(scrolled)) = use_context::<SheetHeaderScroll>() else {
-        return scroll;
-    };
-    // 与 Android HeaderScroll.isScrolled 的判定一致。
-    scroll.on_scroll(move |event: &nsh_core::element::ScrollEvent| {
-        scrolled.set(event.offset.y > px(0.));
-    })
+#[derive(Clone, Debug, PartialEq, Props)]
+struct SheetHeaderBindProps {
+    scrolled: Prop<bool>,
+}
+
+#[component]
+fn SheetHeaderBind(props: SheetHeaderBindProps) -> impl IntoElement {
+    if let Some(header_scroll) = use_context::<SheetHeaderScroll>() {
+        let scrolled = props.scrolled;
+        let id = header_scroll.push_scoped(scrolled.get_untracked());
+        effect(move || {
+            header_scroll.set_entry(id, scrolled.get());
+        });
+    }
+    view().hidden()
+}
+
+#[component]
+fn PinSheetHeaderAnchor() -> impl IntoElement {
+    if let Some(header_scroll) = use_context::<SheetHeaderScroll>() {
+        let _ = header_scroll.push_scoped(true);
+    }
+    view().hidden()
+}
+
+/// 为主滚动区绑定标题栏与 `NativeSheet` 抓手滚动状态：
+/// 位于顶部时保持透明/画布底色并隐藏底边分隔线，离开顶部后平滑切换为实体背景与分隔线。
+pub fn follow_sheet_header(scroll: Scroll) -> Scroll {
+    follow_sheet_header_initial(scroll, false)
+}
+
+pub(crate) fn follow_sheet_header_initial(scroll: Scroll, initial: bool) -> Scroll {
+    let local_scrolled = signal(initial);
+    // 与 Android HeaderScroll.isScrolled 的判定一致；通过子组件在挂载时查找最近的 SheetHeaderScroll，
+    // 确保即便在 NativeSheet::child(...) 构造期提前构建，也能正确绑定到所属 NativeSheet 的滚动上下文。
+    scroll
+        .on_scroll(move |event: &nsh_core::element::ScrollEvent| {
+            local_scrolled.set(event.offset.y > px(0.));
+        })
+        .child(sheet_header_bind().scrolled(local_scrolled))
+}
+
+/// 标记当前页面使用常驻不透明导航栏（例如自管布局的固定页），使所在 `NativeSheet` 抓手与桌面端标题栏同步保持实体底色与分隔线。
+pub fn pin_sheet_header() -> AnyElement {
+    pin_sheet_header_anchor().into_element()
+}
+
+#[derive(Clone, Debug, PartialEq, Props)]
+struct SheetHeaderSurfaceProps {
+    fallback_bg: Prop<Hsla>,
+    children: Prop<Children>,
+}
+
+#[component]
+fn SheetHeaderSurface(props: SheetHeaderSurfaceProps) -> impl IntoElement {
+    let fallback_bg = props.fallback_bg;
+    let current_os = os();
+    if (current_os.is_desktop() || current_os == Os::Web)
+        && let Some(header_scroll) = use_context::<SheetHeaderScroll>()
+    {
+        let bg_scroll = header_scroll.clone();
+        return sheet_header_transition(
+            view()
+                .border_b_1()
+                .bg(move || bg_scroll.header_bg(|| fallback_bg.get()))
+                .border_color(move || header_scroll.header_border_color())
+                .child(props.children),
+        );
+    }
+    view()
+        .border_b_1()
+        .border_color(|| crate::theme::theme().border)
+        .bg(|| crate::theme::theme().background)
+        .child(props.children)
+}
+
+/// 为桌面端 / Web 自定义 `NavPage::header` 自动附加滚动配色与底部边框显隐过渡：
+/// - 处于 `NativeSheet` 或支持滚动标题栏的导航栈内时，顶部自动与面板/页面底色融为一体并隐藏底部边框线，滚动后平滑过渡为 `theme().background` 与 `theme().border`；
+/// - 未处于滚动标题上下文时使用默认的实体背景与底边线。
+pub fn sheet_header_bar(
+    content: impl IntoElement,
+    fallback_unscrolled_bg: impl IntoReactive<Hsla>,
+) -> AnyElement {
+    let fallback_bg = fallback_unscrolled_bg.into_reactive();
+    sheet_header_surface()
+        .fallback_bg(move || fallback_bg.get())
+        .child(content)
+        .into_element()
 }
 
 // 共用 Base 的手势位移和退出时间线，松手后从当前偏移继续退出。
@@ -424,6 +597,14 @@ pub fn NativeSheet(props: NativeSheetProps, cx: Scope<NativeSheetEvent>) -> impl
         if os() == Os::Android {
             provide_context(handlers.clone());
         }
+        let panel_background = props.panel_background;
+        let resolved_panel_bg = move || {
+            panel_background
+                .get()
+                .unwrap_or_else(|| nsh_core::element::color(crate::theme::theme().background))
+        };
+        let sheet_scroll = SheetHeaderScroll::with_unscrolled_bg(false, resolved_panel_bg);
+        provide_context(sheet_scroll.clone());
         #[cfg(target_os = "android")]
         let back = {
             let page = handlers.page;
@@ -455,10 +636,15 @@ pub fn NativeSheet(props: NativeSheetProps, cx: Scope<NativeSheetEvent>) -> impl
                 grabber.get() && (close_on_swipe.get() || detents.with(|d| d.len() > 1))
             })
             .grabber_content(sheet_header_transition(handle().bg(move || {
-                props
-                    .grabber_background
-                    .get()
-                    .unwrap_or_else(Hsla::transparent_black)
+                if let Some(custom) = props.grabber_background.get() {
+                    custom
+                } else if !sheet_scroll.has_entries() {
+                    Hsla::transparent_black()
+                } else if sheet_scroll.is_scrolled() {
+                    nsh_core::element::color(crate::theme::theme().background)
+                } else {
+                    resolved_panel_bg()
+                }
             })))
             .grabber_accessibility_label("调节面板高度")
             .accessibility_label(move || accessibility_label.get())

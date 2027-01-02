@@ -1,4 +1,4 @@
-use crate::gallery::{Header, desktop_nav_header, note, page_bg, row, section_desc};
+use crate::gallery::{Header, gallery_nav_header, note, page_bg, row, section_desc};
 use crate::theme::theme;
 use crate::ui::{self, ListAction, ListModel, ListRow, ListSection};
 use nsh_core::{element::header::HeaderItem, prelude::*};
@@ -9,6 +9,15 @@ fn fraction(value: f32) -> SheetDetent {
 
 fn action(label: &'static str, press: impl Fn() + 'static) -> ui::ButtonElement {
     ui::button().on_press(move |_: &_| press()).child(label)
+}
+
+fn header_action(label: &'static str, press: impl Fn() + 'static) -> AnyElement {
+    ui::button()
+        .variant(ui::ButtonVariant::Ghost)
+        .size(ui::Size::Sm)
+        .on_press(move |_: &_| press())
+        .child(label)
+        .into_element()
 }
 
 fn panel(title: &'static str) -> View {
@@ -166,7 +175,7 @@ struct StackBodyProps {
 #[component]
 fn StackBody(props: StackBodyProps, cx: Scope<NoEvent>) -> impl IntoElement {
     let os = nsh_core::element::os();
-    ui::page_scroll(scroll())
+    ui::follow_sheet_header(ui::page_scroll(scroll()))
         .flex_1()
         .when(
             os == nsh_core::platform::Os::Android || os.is_desktop(),
@@ -205,10 +214,10 @@ fn stack_demo() -> impl IntoElement {
                                     .page()
                                     .key("demo-sheet-root")
                                     .title(title)
-                                    .header(desktop_nav_header(
+                                    .header(gallery_nav_header(
                                         title,
                                         None::<fn()>,
-                                        Some(action("关闭", close).into_element()),
+                                        Some(header_action("关闭", close)),
                                     ))
                                     .child(
                                         stack_body()
@@ -226,7 +235,7 @@ fn stack_demo() -> impl IntoElement {
                                     .title("二级详情")
                                     .child(ui::sheet_page_back().on_back(back))
                                     .on_dismiss(back)
-                                    .header(desktop_nav_header("二级详情", Some(back), None))
+                                    .header(gallery_nav_header("二级详情", Some(back), None))
                                     .child(
                                         stack_body()
                                             .flex_1()
@@ -371,10 +380,10 @@ fn list_sheet_demo() -> impl IntoElement {
                                     .page()
                                     .key("demo-list-sheet-root")
                                     .title("新建笔记")
-                                    .header(desktop_nav_header(
+                                    .header(gallery_nav_header(
                                         "新建笔记",
                                         None::<fn()>,
-                                        Some(action("关闭", close_default).into_element()),
+                                        Some(header_action("关闭", close_default)),
                                     ))
                                     .child(view().flex_1().bg(page_bg).child(
                                         ui::native_list_with_options(
@@ -438,7 +447,7 @@ fn list_sheet_demo() -> impl IntoElement {
                                     .title("选择位置")
                                     .on_dismiss(back_folder)
                                     .child(ui::sheet_page_back().on_back(back_folder))
-                                    .header(desktop_nav_header(
+                                    .header(gallery_nav_header(
                                         "选择位置",
                                         Some(back_folder),
                                         None,
@@ -502,10 +511,10 @@ fn list_sheet_demo() -> impl IntoElement {
                                                 .text_color(|| theme().primary),
                                         ),
                                 )
-                                .header(desktop_nav_header(
+                                .header(gallery_nav_header(
                                     "编辑属性",
                                     None::<fn()>,
-                                    Some(action("保存", save_custom).into_element()),
+                                    Some(header_action("保存", save_custom)),
                                 ))
                                 .child(view().flex_1().bg(page_bg).child(
                                     ui::native_list_with_options(
