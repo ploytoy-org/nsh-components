@@ -81,8 +81,10 @@ fn search_bar_clear_and_cancel_toggle() {
         .unwrap();
 
     // 关闭聚焦显示右侧 × 后，再次输入不应展示右侧收起按钮。
-    app.press("text:聚焦时显示右侧 ×（点击关闭）").unwrap();
-    app.wait_for("聚焦时隐藏右侧 ×（点击开启）").unwrap();
+    app.press("text:聚焦时显示右侧 ×").unwrap();
+    app.wait_for("聚焦时隐藏右侧 ×").unwrap();
+    app.press("text:点空白收起键盘：开").unwrap();
+    app.wait_for("点空白收起键盘：关").unwrap();
     app.type_text("label:搜索笔记、标签或关键词…", "架构")
         .unwrap();
     assert!(app.press("label:收起搜索").is_err());

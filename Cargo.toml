@@ -11,7 +11,7 @@ license = "MIT"
 repository = "https://github.com/ploytoy-org/nsh-components"
 description = "基于 NSH 的跨平台 Rust 组件库和可嵌入示例"
 readme = "README.md"
-include = ["/src/**", "/tests/**", "/LICENSE", "/README.md", "/native/**", "/build.rs"]
+include = ["/src/**", "/tests/**", "/docs/agent-guide.md", "/LICENSE", "/README.md", "/native/**", "/build.rs"]
 
 # Xcode 最终链接 NSH 的静态库时也需要 AudioToolbox。
 [package.metadata.nsh.ios]

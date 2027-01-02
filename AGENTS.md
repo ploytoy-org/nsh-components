@@ -1,6 +1,6 @@
 # nsh-components 项目指引
 
-开始工作前先读 [README](README.md)、[项目结构](docs/structure.md) 和 [开发指南](docs/development.md)。涉及架构、平台策略、主题或公开 API 时再读[组件库设计](docs/superpowers/specs/2026-12-17-nsh-components-design.md)。当前实现以源码与测试为准，设计稿包含后续目标。
+开始工作前先读 [README](README.md)、[Agent 组件使用手册](docs/agent-guide.md)、[项目结构](docs/structure.md) 和 [开发指南](docs/development.md)。涉及架构、平台策略、主题或公开 API 时再读[组件库设计](docs/superpowers/specs/2026-12-17-nsh-components-design.md)。当前实现以源码与测试为准，设计稿包含后续目标。
 
 ## Git 与文件操作
 

@@ -1,5 +1,15 @@
 # 进度与验收
 
+## 2027-01-02 v0.2.0 发布前组件能力沉淀与 Agent 文档整理
+
+- 新增并完善多批跨平台组件，Gallery 目录由 65 项扩展至 74 项（24 项原生扩展与自定义组件 + 50 项 NSH 官方组件）：
+  - **底栏与顶栏**：`TabBar` 在 iOS / iPadOS 26+ 始终常驻单一 `UITabBarController`（原生液态玻璃滚动收起、`UISearchTab`、`UITabAccessory` 底部附属条，并在 `rebuild` 时原地复用活跃 `UITab` 与占位控制器，避免打断二级页返回手势）；`NavHeader`（`NavPageExt::tint_header`、`header_auto_hide`、`floating_back_on_legacy` 与同步隐藏状态栏）；`SafeAreaEdges` 细粒度安全区控制。
+  - **搜索与移动端操作**：`SearchBar` + `CollapsibleSearchScroll` 支持 4 种摆放（`Inline` / `HeaderCollapsible` / `FloatingTop` / `FloatingBottom`）、聚焦液态玻璃切换、真实高度无变形折叠、全 iOS 版本首帧顶部安全区缓存、`show_cancel_on_focus` 与 `dismiss_on_outside_tap`；新增 `FloatingActionButton`（iOS 26+ 默认透明 `Glass` 圆钮 + 可选 `.glass_prominent(true)`）、`SelectionToolbar`、`KeyboardAvoidingBar`。
+  - **NativeList 与 NativeSheet**：`NativeList` 新增卡片网格（`ListCardLayout` / `ListCardHeight`）、拖拽排序（iOS 原生 `UICellAccessoryReorder` + Drag/Drop 与 Basic 浮卡/边缘滚动/双指不中断拖拽）、行配色与输入对齐、`item_padding`、响应式 `collapsing_leading_title`（iOS 26+ 显式 `animated:YES` 过渡，iOS 18 固定 `leading` 无位移淡出）、`dismiss_keyboard_on_tap` 与 Android 返回键退出编辑；`NativeSheet` 在 iOS 默认按系统版本提供关闭按钮并同步缩档底色。
+  - **桌面与媒体布局**：新增 `DockArea`、`SplitView`、`MenuBar`、`Toolbar`、`Carousel`。
+- 新增 [Agent 组件使用手册](agent-guide.md)，随库包 `include` 清单一同分发，便于业务项目按 Cargo 安装路径定位查阅；同步更新 README 与项目结构文档。
+- 本轮验证：默认特性、`--features gallery`、`--features full` 与 `examples/gallery` 的格式、三端严格 Clippy（macOS / `aarch64-apple-ios-sim` / `aarch64-linux-android`）、全量单元测试与集成测试、`examples/check.py` 与 `tools/release.py --check` 全部通过；结合 Robin Notes 在 iOS 27.2 模拟器实测验证了 TabBar 开关重建返回手势、搜索页点击空白收起、大标题连续往返拖拽动画、透明玻璃 FAB 与横屏四页签安全区；iOS 18 / Android 真机与桌面端 `DockArea`/`SplitView`/`MenuBar` 待真机进一步复验。
+
 ## 2026-12-31 iOS 27.2 导航返回后的大标题同步
 
 - iPhone 18 Pro Max 模拟器上，进入文件夹或笔记再返回后，导航栏实际高度在 106 与 54 pt 之间变化，但 `sizeThatFits` 一直给出 54 pt。列表现仅用该值初始化，在顶部静止时校准展开高度。使用同一份基准跨越导航返回和字号变化，保留原有事件与菜单动画。

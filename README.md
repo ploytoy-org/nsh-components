@@ -5,18 +5,21 @@
 - **样式与动效底座**：完整接入 `nsh-ui` 的全部 56 个标准组件（`Button`、`Dialog`、`Sheet`、`Select`、`DataTable`、`Command`、`Tree`、`Toaster`、`ResizablePanelGroup`、`Stepper` 等），沿用其语义令牌、交互动效与设计规范，不重复造轮子。
 - **核心原生与扩展能力**：在 `nsh-ui` 之外提供自定义组件、预设和平台原生控件扩展：
   - [`Dropdown`](docs/menus.md) 支持分组、子菜单、勾选和自定义触发器，默认与触发器水平居中。菜单默认弹出方式统一由全局 `ui::menu_defaults()` 按平台控制（iOS、Android、macOS 默认优先原生，Windows、Linux、Web 默认 NSH 共享），并支持全局 API 覆盖或单组件 `.native(true/false)` 覆写。
-  - `NativeList`：iOS `UICollectionView List` 分组列表（支持分组标题菜单、导航高亮联动、编辑多选、上下文菜单、Switch/Picker/Dropdown/Wheel/Input 与 **ColorPicker 颜色行**），Android、桌面及显式选择 Basic 的 iOS 使用 NSH Item 分组列表。
-  - `NativeSheet` 在 iOS 使用系统 PageSheet 或 FormSheet，其他平台使用 `nsh_base::Sheet`。
+  - `NativeList`：iOS `UICollectionView List` 分组列表（支持分组标题菜单、导航高亮联动、大标题滚动折叠 `collapsing_leading_title`、**卡片网格模式** `ListCardLayout`、**拖拽排序** `reordering`/`reorderable`、编辑多选、上下文菜单、Switch/Picker/Dropdown/Wheel/Input、行配色与对齐、**ColorPicker 颜色行**及与 `SearchBar` 滚动/点击空白收起联动），Android、桌面及显式选择 Basic 的 iOS 使用 NSH Item 分组列表（同步支持卡片网格、多指浮卡拖拽排序与 Android 返回键退出编辑）。
+  - `NativeSheet` 在 iOS 使用系统 PageSheet 或 FormSheet（默认按系统版本提供右上角关闭按钮，可 `.close_button(false)` 关闭或由自定义右侧项让位），其他平台使用 `nsh_base::Sheet`。
+  - `TabBar`：跨平台底部导航栏，iOS / iPadOS 26+ 始终常驻单一原生 `UITabBarController`（液态玻璃悬浮胶囊、原生滚动收起 `minimize_on_scroll`、`UISearchTab` 与 `UITabAccessory` 底部附属条），iOS 15~18 使用 `UITabBar`，Android 使用 Material 3，桌面与 Web 回退悬浮胶囊。
+  - `SearchBar` & `CollapsibleSearchScroll`：对标 iOS 原生胶囊搜索栏，支持 `Inline` / `HeaderCollapsible`（真实高度无变形折叠 + 半程吸附）/ `FloatingTop` / `FloatingBottom` 四种摆放、`show_cancel_on_focus`、`dismiss_on_outside_tap` 与配色覆盖；并保留基础 `SearchField`（`nsh-ui::InputGroup` 预设）。
+  - 移动端原生辅助组件：`FloatingActionButton`（iOS 26+ 默认透明 `Glass` 圆钮，可选 `.glass_prominent(true)`）、`SelectionToolbar`、`KeyboardAvoidingBar`、`NavHeader`（`NavPageExt::tint_header` / `header_auto_hide` / `floating_back_on_legacy`）与 `SafeAreaEdges`。
+  - 桌面工作台与媒体布局：`DockArea`（自由拖拽拆屏/停靠工作台，桌面与 iPad 共用）、`SplitView`（iPadOS 原生 `UISplitViewController` 与跨端 2~3 栏）、`TitleBar`、`MenuBar`（Windows/Linux 读全局菜单条）、`Toolbar` 与 `Carousel`（手势/循环轮播）。
   - [`NativeDialog`](docs/dialogs.md) 通过 `ui::show_native_dialog(options)` 展示确认框和操作菜单，支持 iOS `UIAlertController`、Android `AlertDialog`、macOS `NSAlert` 和 Windows 模态 `Task Dialog`。Web 在 `ui::app_window` 中复用共享 AlertDialog，支持单独设置背景点击和 Esc 关闭。
   - `GlassEffect`：`ui::glass_available()` 检测 iOS 和 macOS 26 起的原生液态玻璃，旧版系统降级为主题卡片。
   - `ColorPicker`：基于 `nsh_base::color_picker` 与 `nsh-ui` 主题令牌构建，支持与 `NativeList` 颜色行无缝联动。
   - `Link`：基于 `nsh_base::link()` 的轻量主题超链接。
-  - `SearchField`：基于 `nsh-ui::InputGroup` 的搜索框预设函数。
   - [Tabs](#tabs-与官方-nshtabs) 提供胶囊和下划线两种水平选项卡。
   - [NativeContextMenu](docs/menus.md#nativecontextmenu-上下文菜单) 遵循全局菜单平台默认偏好（macOS 默认系统右键菜单，Windows/Linux/Web 默认 NSH 共享菜单，Windows 可通过全局配置或 `.native(true)` 启用 Win32 系统菜单），手机上长按打开共享面板。
-  - 平台原生扩展：`system_button`（含 iOS 和 macOS 26 Glass / ProminentGlass）、`system_switch`、`system_slider`、`native_select`（iOS Dropdown/Wheel/Sheet、Android Dropdown/Dialog、macOS NSMenu，其他桌面平台回退 `nsh-ui::Select`），以及 [原生 Toast](docs/dialogs.md#原生-toast)（`native_toast` / `native_toaster`）。iOS 顶部胶囊可逐条上滑关闭，Android 在窗口底部显示最上层消息。两端短提示独立计时，支持恢复未过期的提示和居中加载提示。
+  - 平台原生扩展：`system_button`（含 iOS 和 macOS 26 Glass / ProminentGlass / DestructiveGlass）、`system_switch`、`system_slider`、`native_select`（iOS Dropdown/Wheel/Sheet、Android Dropdown/Dialog、macOS NSMenu，其他桌面平台回退 `nsh-ui::Select`），以及 [原生 Toast](docs/dialogs.md#原生-toast)（`native_toast` / `native_toaster`）。iOS 顶部胶囊可逐条上滑关闭，Android 在窗口底部显示最上层消息。两端短提示独立计时，支持恢复未过期的提示和居中加载提示。
 
-启用 `gallery` 后，通过 `gallery::home()` 挂载基于 NSH 原生 `nav_stack` + `NativeList` 构建的 65 项组件目录（含调试首页、组件总览、主题切换与关于页），或用 `gallery::page("native-list")` 单独嵌入单页。独立示例 `gallery::home_with_persisted_theme()` 首次启动或读取旧「默认」主色时使用 `ocean`，保留已保存的预设和自定义颜色。嵌入式 `gallery::home()` 沿用宿主主题。主题支持 9 个预设和自定义 RGB 主色，使用 `theme::from_seed(0x2563eb).over(&base)` 保留宿主其他令牌。各平台验证情况见[进度与验收](docs/status.md)。TSX 接口留待 Rust API 稳定后统一设计。
+启用 `gallery` 后，通过 `gallery::home()` 挂载基于 NSH 原生 `nav_stack` + `NativeList` 构建的 **74 项**组件目录（24 项原生扩展与自定义组件 + 50 项 NSH 官方组件，含调试首页、组件总览、主题切换与关于页），或用 `gallery::page("native-list")` 单独嵌入单页。独立示例 `gallery::home_with_persisted_theme()` 首次启动或读取旧「默认」主色时使用 `ocean`，保留已保存的预设和自定义颜色。嵌入式 `gallery::home()` 沿用宿主主题。主题支持 9 个预设和自定义 RGB 主色，使用 `theme::from_seed(0x2563eb).over(&base)` 保留宿主其他令牌。完整组件速查与平台避坑见 [Agent 组件使用手册](docs/agent-guide.md)，各平台验证情况见[进度与验收](docs/status.md)。TSX 接口留待 Rust API 稳定后统一设计。
 
 ## iOS 按钮与滚动触摸
 
@@ -208,7 +211,7 @@ let model = ListModel {
 | Cargo feature | 作用 |
 | --- | --- |
 | 默认 | 导出全部 `nsh-ui` 组件与平台原生扩展，关闭示例模块 |
-| `gallery` | 编译可嵌入的 65 项组件示例目录与页面 |
+| `gallery` | 编译可嵌入的 74 项组件示例目录与页面 |
 | `full` | 开启下列 7 项上游能力，独立于 `gallery` |
 | `editor`、`rich-editor`、`term`、`plot`、`highlight`、`emoji-picker`、`math` | 按需转发至 `nsh-base` |
 
@@ -216,6 +219,7 @@ let model = ListModel {
 
 ## 开发
 
+- [Agent 组件使用手册](docs/agent-guide.md) 汇总全部 74 项组件的选型决策、公开 API 速查与跨平台避坑清单（面向业务仓 AI Agent 与开发者）。
 - [项目结构](docs/structure.md) 介绍模块职责、依赖方向和发布范围。
 - [Gallery 发布指南](docs/release.md) 说明 GitHub Actions 五平台打包、签名配置和版本发布。
 - [开发指南](docs/development.md) 提供构建命令、测试方法和新增组件的步骤。
