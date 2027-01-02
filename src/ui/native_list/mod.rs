@@ -769,6 +769,7 @@ pub struct NativeListOptions {
     tint_header: bool,
     exit_edit: Option<std::rc::Rc<dyn Fn()>>,
     collapsible_search: Option<ui::CollapsibleSearchScroll>,
+    dismiss_keyboard_on_tap: Option<Reactive<bool>>,
 }
 
 #[derive(Clone, Copy)]
@@ -906,6 +907,14 @@ impl NativeListOptions {
         self
     }
 
+    /// 配置点击列表空白区域或非输入行时是否自动收起软键盘（含同页关联的 `SearchBar` 聚焦态）。
+    ///
+    /// 未显式设置时：若已绑定 [`Self::collapsible_search`] 则跟随其 `dismiss_on_outside_tap` 配置，否则默认为 `true`。
+    pub fn dismiss_keyboard_on_tap(mut self, enabled: impl IntoReactive<bool>) -> Self {
+        self.dismiss_keyboard_on_tap = Some(enabled.into_reactive());
+        self
+    }
+
     #[cfg(feature = "gallery")]
     pub(crate) fn demo_feedback(mut self, enabled: Signal<bool>) -> Self {
         self.feedback = RowFeedback(Some(enabled));
@@ -989,6 +998,7 @@ pub fn native_list_with_options(
         tint_header,
         exit_edit,
         collapsible_search,
+        dismiss_keyboard_on_tap,
     } = options;
     #[cfg(not(target_os = "ios"))]
     let _ = (tint_header, leading_title);
@@ -1074,6 +1084,7 @@ pub fn native_list_with_options(
                 item_padding,
                 card_layout,
                 collapsible_search,
+                dismiss_keyboard_on_tap,
             },
         );
     }
@@ -1097,13 +1108,28 @@ pub fn native_list_with_options(
     let scroll_ref = element_ref();
     let basic_reorder = reorder::BasicReorder::new(scroll_ref);
     let collapsible_make = collapsible_search.clone();
+    let dismiss_keyboard_make = dismiss_keyboard_on_tap.clone();
     let make_list = move || {
         let android = nsh_core::element::os() == nsh_core::platform::Os::Android;
         let ios = nsh_core::element::os() == nsh_core::platform::Os::Ios;
+        let dismiss_opt = dismiss_keyboard_make.clone();
+        let collapsible_dismiss = collapsible_make.clone();
         let mut list = ui::page_scroll(scroll())
             .element_ref(&scroll_ref)
             .flex_1()
             .scrollable(move || basic_reorder.active.with(Option::is_none))
+            .keyboard_taps(move || {
+                let enabled = dismiss_opt.as_ref().map(Reactive::get).unwrap_or_else(|| {
+                    collapsible_dismiss
+                        .as_ref()
+                        .is_none_or(|c| c.dismiss_on_outside_tap_signal().get())
+                });
+                if enabled {
+                    KeyboardTaps::Handled
+                } else {
+                    KeyboardTaps::Always
+                }
+            })
             .when(navigation_page, ui::follow_sheet_header)
             .when(ios && navigation_page, |v| v.child(ios_navigation_inset()))
             .when(android, |v| {
@@ -1126,6 +1152,15 @@ pub fn native_list_with_options(
             list = ctrl
                 .bind_scroll_handles(list)
                 .child(view().flex_shrink_0().h(ctrl.top_spacer()));
+            if let Some(dismiss_opt) = dismiss_keyboard_make.clone() {
+                list = list.keyboard_taps(move || {
+                    if dismiss_opt.get() {
+                        KeyboardTaps::Handled
+                    } else {
+                        KeyboardTaps::Always
+                    }
+                });
+            }
         }
         if let Some(delays) = &delays {
             list = list.delays_content_touches(delays.clone());

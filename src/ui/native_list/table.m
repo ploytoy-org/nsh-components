@@ -159,6 +159,7 @@ static UICellAccessory *NSHTrailingView(UIView *view) {
 @property(nonatomic,assign) CGFloat topClearance;
 @property(nonatomic,assign) BOOL watchScroll;
 @property(nonatomic,assign) BOOL searchFocused;
+@property(nonatomic,assign) BOOL dismissKeyboardOnTap;
 @property(nonatomic,assign) CGFloat lastReportedScrollY;
 @property(nonatomic,assign) BOOL hasReportedScrollY;
 @property(nonatomic,assign) BOOL cards;
@@ -267,7 +268,10 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     } completion:nil];
 }
 - (void)handleTap:(UITapGestureRecognizer *)tap {
-    [self.collectionView endEditing:YES];
+    if (self.dismissKeyboardOnTap) {
+        // 向上触达整个窗口，保证点击列表空白区也能收起同页兄弟节点（如顶部 SearchBar）的软键盘。
+        [(self.view.window ?: self.collectionView) endEditing:YES];
+    }
     NSIndexPath *path = [self.collectionView indexPathForItemAtPoint:[tap locationInView:self.collectionView]];
     if (!path || self.multiSelecting || self.presentedViewController) return;
     UIView *control = [(NSHListCell *)[self.collectionView cellForItemAtIndexPath:path] accessoryView];
@@ -778,6 +782,7 @@ static UIBackgroundConfiguration *NSHCardBackground(BOOL active, UIColor *tint) 
     tap.cancelsTouchesInView = NO;
     [self.collectionView addGestureRecognizer:tap];
     self.collectionView.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
+    self.dismissKeyboardOnTap = YES;
     for (NSNotificationName name in @[UIKeyboardWillChangeFrameNotification, UIKeyboardWillHideNotification]) {
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(keyboardFrameChanged:) name:name object:nil];
     }
@@ -1287,7 +1292,9 @@ targetIndexPathForMoveOfItemFromOriginalIndexPath:(NSIndexPath *)originalIndexPa
         [self selectionChanged:path checked:YES];
         return;
     }
-    [list endEditing:YES];
+    if (self.dismissKeyboardOnTap) {
+        [(list.window ?: list) endEditing:YES];
+    }
     NSString *key = [self.source itemIdentifierForIndexPath:path];
     NSDictionary *r = self.source.rows[key];
     BOOL willActivateCard = self.cards && [r[@"kind"] isEqual:@"press"] && ![r[@"checked"] boolValue] && self.hasCheckedCard;
@@ -1383,6 +1390,8 @@ targetIndexPathForMoveOfItemFromOriginalIndexPath:(NSIndexPath *)originalIndexPa
     if (!self.notifyTitle) self.reportedTitle = NO;
     self.watchScroll = [model[@"watchScroll"] boolValue];
     self.searchFocused = [model[@"searchFocused"] boolValue];
+    NSNumber *dismissOnTap = model[@"dismissKeyboardOnTap"];
+    self.dismissKeyboardOnTap = [dismissOnTap isKindOfClass:NSNumber.class] ? dismissOnTap.boolValue : YES;
     if (!self.watchScroll) self.hasReportedScrollY = NO;
     self.leadingTitle = [model[@"leadingTitle"] isKindOfClass:NSString.class] ? model[@"leadingTitle"] : nil;
     self.watchTitle = self.notifyTitle || self.leadingTitle.length;

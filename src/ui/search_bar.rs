@@ -48,6 +48,7 @@ pub struct CollapsibleSearchScroll {
     scroll_y: AnimatedValue,
     scroll_ref: ElementRef,
     focused: Signal<bool>,
+    dismiss_on_outside_tap: Signal<bool>,
     clamped_scroll: Signal<f32>,
     collapsed_hit: Signal<bool>,
     active: Signal<bool>,
@@ -60,6 +61,7 @@ pub fn collapsible_search_scroll() -> CollapsibleSearchScroll {
         scroll_y: animated_value(0.0_f32),
         scroll_ref: element_ref(),
         focused: signal(false),
+        dismiss_on_outside_tap: signal(true),
         clamped_scroll: signal(0.0_f32),
         collapsed_hit: signal(false),
         active: signal(true),
@@ -80,6 +82,17 @@ impl CollapsibleSearchScroll {
         }
     }
 
+    /// 动态控制点击滚动区域空白处时是否自动收起搜索栏聚焦与软键盘（默认 `true`）。
+    pub fn set_dismiss_on_outside_tap(&self, enabled: bool) {
+        if self.dismiss_on_outside_tap.get_untracked() != enabled {
+            self.dismiss_on_outside_tap.set(enabled);
+        }
+    }
+
+    pub(crate) fn dismiss_on_outside_tap_signal(&self) -> Signal<bool> {
+        self.dismiss_on_outside_tap
+    }
+
     /// 滚动内容顶部应预留的占位高度，使搜索栏在顶部静止态视觉上自然内联在内容之前。
     pub fn top_spacer(&self) -> Points {
         px(Self::COLLAPSE_DISTANCE + 10.0)
@@ -94,12 +107,20 @@ impl CollapsibleSearchScroll {
             })
     }
 
-    /// 仅绑定 `element_ref`、`scroll_value` 与 `on_scroll_end`（供 `NativeList` 等需组合 `on_scroll` 的容器复用）。
+    /// 仅绑定 `element_ref`、`scroll_value`、`keyboard_taps` 与 `on_scroll_end`（供 `NativeList` 等需组合 `on_scroll` 的容器复用）。
     pub(crate) fn bind_scroll_handles(&self, scroll: Scroll) -> Scroll {
         let on_scroll_end_this = self.clone();
+        let dismiss = self.dismiss_on_outside_tap;
         scroll
             .element_ref(&self.scroll_ref)
             .scroll_value(&self.scroll_y)
+            .keyboard_taps(move || {
+                if dismiss.get() {
+                    KeyboardTaps::Handled
+                } else {
+                    KeyboardTaps::Always
+                }
+            })
             .on_scroll_end(move |_: &Point<Points>| {
                 on_scroll_end_this.snap_bound_scroll();
             })
@@ -170,6 +191,7 @@ pub struct SearchBar {
     collapsible: Option<CollapsibleSearchScroll>,
     glass: bool,
     show_cancel_on_focus: Reactive<bool>,
+    dismiss_on_outside_tap: Reactive<bool>,
     disabled: bool,
     safe_area_edges: Reactive<SafeAreaEdges>,
     search_icon_color: Option<Reactive<AdaptiveColor>>,
@@ -192,6 +214,7 @@ pub fn search_bar(query: Signal<String>, placeholder: impl Into<SharedString>) -
         collapsible: None,
         glass: true,
         show_cancel_on_focus: Reactive::Static(true),
+        dismiss_on_outside_tap: Reactive::Static(true),
         disabled: false,
         safe_area_edges: Reactive::Static(SafeAreaEdges::ALL),
         search_icon_color: None,
@@ -229,6 +252,14 @@ impl SearchBar {
     /// 聚焦或键盘展开时是否在右侧显示独立的圆形 `×` 收起按钮（默认 `true`，支持静态 `bool` 或响应式信号）。
     pub fn show_cancel_on_focus(mut self, show: impl IntoReactive<bool>) -> Self {
         self.show_cancel_on_focus = show.into_reactive();
+        self
+    }
+
+    /// 聚焦搜索栏后，点击页面其他非输入区域时是否自动收起聚焦与软键盘（默认 `true`，支持静态 `bool` 或响应式信号）。
+    ///
+    /// 在搭配 [`Self::collapsible_scroll`]（驱动 `Scroll` 或 `NativeList`）时会自动同步到对应列表/滚动容器的触摸收起策略。
+    pub fn dismiss_on_outside_tap(mut self, enabled: impl IntoReactive<bool>) -> Self {
+        self.dismiss_on_outside_tap = enabled.into_reactive();
         self
     }
 
@@ -356,8 +387,9 @@ struct TopFloatingSearchHostProps {
 }
 
 // 缓存 iOS 导航栏实测的顶部安全区高度（按 safe_area().top 分桶，避免横竖屏切换串值）：
-// iOS 26 液态玻璃标准导航栏约 54pt，NSH 切 Tab 新建 NavPage 首 1~2 帧尚未收到 UIKit 实测值时
-// 会短暂上报 safe_top 或 safe_top + 44pt，缓存实测值可彻底消除搜索栏切换瞬间的上下闪跳。
+// NSH 切 Tab 新建 NavPage 的首 1~2 帧尚未收到 UIKit 实测值时，cx.insets().top 会短暂为 0
+// （iOS 15/18 与 iOS 26+ 均可能出现）或估算值 safe_top + 44pt（iOS 26+ 实际液态玻璃导航栏约 54pt）；
+// 缓存实测值并在冷启动首帧按系统默认导航栏高度兜底，彻底消除切换瞬间的顶部闪跳。
 static LAST_IOS_FLOATING_SAFE_TOP: std::sync::atomic::AtomicU32 =
     std::sync::atomic::AtomicU32::new(0);
 static LAST_IOS_FLOATING_NAV_TOP: std::sync::atomic::AtomicU32 =
@@ -376,10 +408,17 @@ fn resolve_floating_top_inset(
         f32::from_bits(LAST_IOS_FLOATING_SAFE_TOP.load(std::sync::atomic::Ordering::Relaxed));
     let cached_nav =
         f32::from_bits(LAST_IOS_FLOATING_NAV_TOP.load(std::sync::atomic::Ordering::Relaxed));
-    let same_bucket = cached_nav > safe_top.0 + 44.5 && (cached_safe - safe_top.0).abs() <= 1.0;
+    let same_bucket = cached_nav > safe_top.0 + 30.0 && (cached_safe - safe_top.0).abs() <= 1.0;
 
-    // 实测值明显大于默认估算（iOS 26 液态玻璃顶栏约 safe_top + 54pt）时刷新缓存。
-    if ios26 && insets_top.0 > safe_top.0 + 46.0 {
+    // 收到真实导航栏顶部安全区后写入缓存：
+    // - iOS 26+ 需大于 safe_top + 46pt（过滤掉 44pt 临时估算值）；
+    // - iOS 26 以下标准导航栏为 44pt（横屏 32pt），大于 safe_top + 30pt 即为有效实测值。
+    let measured_nav = if ios26 {
+        insets_top.0 > safe_top.0 + 46.0
+    } else {
+        insets_top.0 > safe_top.0 + 30.0
+    };
+    if measured_nav {
         LAST_IOS_FLOATING_SAFE_TOP
             .store(safe_top.0.to_bits(), std::sync::atomic::Ordering::Relaxed);
         LAST_IOS_FLOATING_NAV_TOP
@@ -388,11 +427,17 @@ fn resolve_floating_top_inset(
     }
 
     // 首帧未就绪占位值：
-    // - `<= 0.5`（尚未收到任何安全区回报，仅在已有同桶缓存时兜底）；
-    // - iOS 26+ 导航页首帧常见估算值 `safe_top + 44pt`（实际液态玻璃导航栏高约 54pt）。
+    // - `<= 0.5`：NavPage 尚未回报安全区，优先命中同桶实测缓存；冷启动首次进入竖屏刘海/灵动岛页时
+    //   按 safe_top + 默认导航栏高度（iOS 26+ 54pt / 旧版 44pt）兜底，避免闪在状态栏上；
+    // - iOS 26+ 导航页首帧常见估算值 `safe_top + 44pt`：优先命中缓存，否则对齐到 `safe_top + 54pt`。
     // 不拦截 `insets_top == safe_top` 的无导航栏页面，避免误加导航栏高度。
-    if insets_top.0 <= 0.5 && same_bucket {
-        return px(cached_nav);
+    if insets_top.0 <= 0.5 {
+        if same_bucket {
+            return px(cached_nav);
+        }
+        if safe_top.0 > 0.5 {
+            return px(safe_top.0 + if ios26 { 54.0 } else { 44.0 });
+        }
     }
     if ios26 && (insets_top.0 - (safe_top.0 + 44.0)).abs() <= 2.0 {
         return if same_bucket {
@@ -439,6 +484,7 @@ impl IntoElement for SearchBar {
         let placeholder = self.placeholder;
         let use_glass = self.glass;
         let show_cancel_on_focus = self.show_cancel_on_focus;
+        let dismiss_on_outside_tap = self.dismiss_on_outside_tap;
         let disabled = self.disabled;
         let safe_area_edges = self.safe_area_edges;
         let search_icon_color = self.search_icon_color;
@@ -458,6 +504,11 @@ impl IntoElement for SearchBar {
             .as_ref()
             .map(|c| c.focused)
             .unwrap_or_else(|| signal(false));
+        if let Some(ctrl) = collapsible.clone() {
+            effect(move || {
+                ctrl.set_dismiss_on_outside_tap(dismiss_on_outside_tap.get());
+            });
+        }
         let kb_visible = ui::keyboard_visible_debounced();
         let show_cancel = computed(move || {
             show_cancel_on_focus.get()
@@ -906,6 +957,43 @@ mod tests {
         assert_eq!(
             resolve_floating_top_inset(px(44.), px(0.), true, true),
             px(54.)
+        );
+    }
+
+    #[test]
+    fn ios18_floating_top_inset_prevents_zero_frame_flash_on_cold_and_tab_switch() {
+        LAST_IOS_FLOATING_SAFE_TOP.store(0, std::sync::atomic::Ordering::Relaxed);
+        LAST_IOS_FLOATING_NAV_TOP.store(0, std::sync::atomic::Ordering::Relaxed);
+
+        let ios18_safe = px(47.);
+        // 无导航栏页面（insets_top == safe_top）原样透传
+        assert_eq!(
+            resolve_floating_top_inset(ios18_safe, ios18_safe, true, false),
+            ios18_safe
+        );
+        // 冷启动首帧 insets_top == 0 -> 直接兜底到 safe_top + 44pt，不闪在状态栏上
+        assert_eq!(
+            resolve_floating_top_inset(px(0.), ios18_safe, true, false),
+            px(91.)
+        );
+        // 收到 iOS 18 实测导航栏顶部（91pt）并缓存
+        assert_eq!(
+            resolve_floating_top_inset(px(91.), ios18_safe, true, false),
+            px(91.)
+        );
+        // 再次切 Tab 出现 insets_top == 0 瞬态时直接命中缓存 91pt
+        assert_eq!(
+            resolve_floating_top_inset(px(0.), ios18_safe, true, false),
+            px(91.)
+        );
+        // 横屏 32pt 导航栏同样能缓存并命中
+        assert_eq!(
+            resolve_floating_top_inset(px(32.), px(0.), true, false),
+            px(32.)
+        );
+        assert_eq!(
+            resolve_floating_top_inset(px(0.), px(0.), true, false),
+            px(32.)
         );
     }
 }

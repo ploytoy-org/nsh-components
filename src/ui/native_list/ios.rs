@@ -88,6 +88,7 @@ pub(super) struct IosTableOptions {
     pub(super) item_padding: Option<Reactive<EdgeInsets>>,
     pub(super) card_layout: Option<Reactive<ListCardLayout>>,
     pub(super) collapsible_search: Option<ui::CollapsibleSearchScroll>,
+    pub(super) dismiss_keyboard_on_tap: Option<Reactive<bool>>,
 }
 
 pub(super) fn table(
@@ -107,6 +108,7 @@ pub(super) fn table(
         item_padding,
         card_layout,
         collapsible_search,
+        dismiss_keyboard_on_tap,
     } = options;
     let revision = signal(0u32);
     let picking_color = signal(None::<(String, [f32; 4])>);
@@ -230,6 +232,14 @@ pub(super) fn table(
         let search_focused = collapsible_snapshot
             .as_ref()
             .is_some_and(|c| c.focused_signal().get());
+        let dismiss_keyboard_on_tap_val = dismiss_keyboard_on_tap
+            .as_ref()
+            .map(Reactive::get)
+            .unwrap_or_else(|| {
+                collapsible_snapshot
+                    .as_ref()
+                    .is_none_or(|c| c.dismiss_on_outside_tap_signal().get())
+            });
         json!({
             "revision": revision.get(),
             "tintHeader": tint_header,
@@ -237,6 +247,7 @@ pub(super) fn table(
             "watchScroll": collapsible_snapshot.is_some(),
             "topClearance": top_clearance,
             "searchFocused": search_focused,
+            "dismissKeyboardOnTap": dismiss_keyboard_on_tap_val,
             "leadingTitle": leading_title,
             "notifyActivation": feedback.0.is_some(),
             "delaysContentTouches": delays.as_ref().map(Reactive::get),

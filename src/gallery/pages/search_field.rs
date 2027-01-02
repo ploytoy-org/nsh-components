@@ -40,6 +40,7 @@ pub fn render() -> impl IntoElement {
     let legacy_cleared = signal(0u32);
     let mode = signal(SharedString::from("inline"));
     let show_cancel_on_focus = signal(true);
+    let dismiss_on_outside_tap = signal(true);
     let submitted = signal("尚未提交".to_owned());
     let cancel_count = signal(0u32);
     let clear_count = signal(0u32);
@@ -48,6 +49,10 @@ pub fn render() -> impl IntoElement {
     let collapsible_effect = collapsible.clone();
     effect(move || {
         collapsible_effect.set_active(mode.get().as_ref() == "collapsible");
+    });
+    let collapsible_dismiss = collapsible.clone();
+    effect(move || {
+        collapsible_dismiss.set_dismiss_on_outside_tap(dismiss_on_outside_tap.get());
     });
 
     let filter_cards = dynamic(move || {
@@ -138,25 +143,52 @@ pub fn render() -> impl IntoElement {
                                         ),
                                 )
                                 .child(
-                                    ui::button()
-                                        .variant(move || {
-                                            if show_cancel_on_focus.get() {
-                                                ui::ButtonVariant::Secondary
-                                            } else {
-                                                ui::ButtonVariant::Outline
-                                            }
-                                        })
-                                        .size(ui::Size::Sm)
-                                        .on_press(move |_: &_| {
-                                            show_cancel_on_focus.update(|v| *v = !*v);
-                                        })
-                                        .child(text(move || {
-                                            if show_cancel_on_focus.get() {
-                                                "聚焦时显示右侧 ×（点击关闭）"
-                                            } else {
-                                                "聚焦时隐藏右侧 ×（点击开启）"
-                                            }
-                                        })),
+                                    view()
+                                        .flex_row()
+                                        .flex_wrap()
+                                        .gap_2()
+                                        .child(
+                                            ui::button()
+                                                .variant(move || {
+                                                    if show_cancel_on_focus.get() {
+                                                        ui::ButtonVariant::Secondary
+                                                    } else {
+                                                        ui::ButtonVariant::Outline
+                                                    }
+                                                })
+                                                .size(ui::Size::Sm)
+                                                .on_press(move |_: &_| {
+                                                    show_cancel_on_focus.update(|v| *v = !*v);
+                                                })
+                                                .child(text(move || {
+                                                    if show_cancel_on_focus.get() {
+                                                        "聚焦时显示右侧 ×"
+                                                    } else {
+                                                        "聚焦时隐藏右侧 ×"
+                                                    }
+                                                })),
+                                        )
+                                        .child(
+                                            ui::button()
+                                                .variant(move || {
+                                                    if dismiss_on_outside_tap.get() {
+                                                        ui::ButtonVariant::Secondary
+                                                    } else {
+                                                        ui::ButtonVariant::Outline
+                                                    }
+                                                })
+                                                .size(ui::Size::Sm)
+                                                .on_press(move |_: &_| {
+                                                    dismiss_on_outside_tap.update(|v| *v = !*v);
+                                                })
+                                                .child(text(move || {
+                                                    if dismiss_on_outside_tap.get() {
+                                                        "点空白收起键盘：开"
+                                                    } else {
+                                                        "点空白收起键盘：关"
+                                                    }
+                                                })),
+                                        ),
                                 )
                                 .child(note(move || {
                                     format!(
@@ -179,6 +211,7 @@ pub fn render() -> impl IntoElement {
                             ui::search_bar(query, "搜索笔记、标签或关键词…")
                                 .placement(SearchBarPlacement::Inline)
                                 .show_cancel_on_focus(show_cancel_on_focus)
+                                .dismiss_on_outside_tap(dismiss_on_outside_tap)
                                 .on_submit(move |v| submitted.set(v))
                                 .on_clear(move || clear_count.update(|n| *n += 1))
                                 .on_cancel(move || cancel_count.update(|n| *n += 1))
@@ -217,6 +250,7 @@ pub fn render() -> impl IntoElement {
                     ui::search_bar(query, "顶部折叠搜索（聚焦自动悬浮）…")
                         .collapsible_scroll(collapsible.clone())
                         .show_cancel_on_focus(show_cancel_on_focus)
+                        .dismiss_on_outside_tap(dismiss_on_outside_tap)
                         .on_submit(move |v| submitted.set(v))
                         .on_clear(move || clear_count.update(|n| *n += 1))
                         .on_cancel(move || cancel_count.update(|n| *n += 1))
@@ -229,6 +263,7 @@ pub fn render() -> impl IntoElement {
                 ui::search_bar(query, "顶部悬浮搜索…")
                     .placement(SearchBarPlacement::FloatingTop)
                     .show_cancel_on_focus(show_cancel_on_focus)
+                    .dismiss_on_outside_tap(dismiss_on_outside_tap)
                     .on_submit(move |v| submitted.set(v))
                     .on_clear(move || clear_count.update(|n| *n += 1))
                     .on_cancel(move || cancel_count.update(|n| *n += 1))
@@ -240,6 +275,7 @@ pub fn render() -> impl IntoElement {
                 ui::search_bar(query, "底部悬浮搜索（自动避让键盘）…")
                     .placement(SearchBarPlacement::FloatingBottom)
                     .show_cancel_on_focus(show_cancel_on_focus)
+                    .dismiss_on_outside_tap(dismiss_on_outside_tap)
                     .on_submit(move |v| submitted.set(v))
                     .on_clear(move || clear_count.update(|n| *n += 1))
                     .on_cancel(move || cancel_count.update(|n| *n += 1))
